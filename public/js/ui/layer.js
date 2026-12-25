@@ -44,7 +44,7 @@ export function menu(anchor, items, opts = {}) {
     if (it.section) { el.insertAdjacentHTML('beforeend', `<div class="mi-label">${esc(it.section)}</div>`); continue; }
     if (it.html) { el.appendChild(typeof it.html === 'string' ? h(it.html) : it.html); continue; }
     const b = h(`<button type="button" class="mi${it.danger ? ' danger' : ''}" role="menuitem">
-      ${it.emoji ? `<span class="em">${it.emoji}</span>` : it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}${it.sub ? icon('chev-right', 'sm') : ''}</button>`);
+      ${it.emoji ? `<span class="em">${it.emoji}</span>` : it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.hint ? `<small${it.hint.length === 1 ? " class=\"key\"" : ""}>${esc(it.hint)}</small>` : ''}${it.sub ? icon('chev-right', 'sm') : ''}</button>`);
     b.dataset.i = runs.push(it) - 1;
     el.appendChild(b);
   }

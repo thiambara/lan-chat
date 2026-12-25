@@ -82,6 +82,7 @@ export function openSwitcher({ title = 'Aller à…', peopleOnly = false } = {})
     if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, items.length - 1); render(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); render(); }
     if (e.key === 'Backspace' && !input.value && picked.length) { picked.pop(); chips(); }
+    if (e.key === 'Tab' && peopleOnly && input.value.trim() && items[sel]) { e.preventDefault(); e.stopPropagation(); return pick(items[sel]); }
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (peopleOnly && picked.length && !input.value.trim()) write(); else if (items[sel]) pick(items[sel]); }
   });
   m.el.addEventListener('click', e => {

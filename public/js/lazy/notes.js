@@ -1,6 +1,6 @@
 // Notes partagées d'une conversation (panneau) : comptes rendus, listes de tâches, marches à suivre. Chiffrées comme les
 // messages, enregistrées au fil de la frappe ; les cases à cocher se cochent directement dans la note.
-import { $, esc, icon, h, autosize } from '../lib/dom.js';
+import { $, esc, icon, autosize } from '../lib/dom.js';
 import { renderText, toggleTask, plainPreview } from '../lib/markdown.js';
 import { fmtAgo } from '../lib/format.js';
 import { E2E } from '../lib/e2e.js';

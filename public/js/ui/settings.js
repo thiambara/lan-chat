@@ -41,7 +41,7 @@ export function workspaceMenu(anchor) {
     { label: 'Parcourir les canaux', icon: 'hash', run: () => { location.hash = '#/browse'; } },
     '-',
     { label: 'Préférences', icon: 'settings', run: () => preferences() },
-    { label: 'Raccourcis clavier', icon: 'info', hint: `${modKey} /`, run: () => preferences('keys') },
+    { label: 'Raccourcis clavier', icon: 'info', hint: matchMedia('(pointer: coarse)').matches ? '' : `${modKey} /`, run: () => preferences('keys') },
     isAdmin() ? { label: 'Administration', icon: 'shield', run: () => admin() } : null,
   ]);
 }

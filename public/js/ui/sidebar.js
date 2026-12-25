@@ -1,5 +1,5 @@
 // Barre latérale : vues transverses, favoris, sections personnelles, canaux, messages directs et groupes.
-import { $, esc, icon, on, copyText, morph, batched } from '../lib/dom.js';
+import { $, esc, icon, on, copyText, morph, batched, longPress } from '../lib/dom.js';
 import { store } from '../lib/store.js';
 import { emojiHtml } from '../lib/markdown.js';
 import { state, bus, isDm, isGroup, isDirect, isSelf, dmId, dmOther, nameOf, statusOf, prefOf, people, label, unreadOf, groupTitle, isOnline } from '../core/state.js';
@@ -118,13 +118,7 @@ on(nav, 'click', '.s-sec-add', (e, b) => {
 });
 on(nav, 'click', '.s-item', () => $('#app').classList.add('in-convo'));
 on(nav, 'contextmenu', '.s-item[data-ch]', (e, a) => { e.preventDefault(); convoMenu({ x: e.clientX, y: e.clientY }, a.dataset.ch); });
-// Appui long (téléphone)
-let press;
-nav.addEventListener('touchstart', e => {
-  const a = e.target.closest('.s-item[data-ch]');
-  if (a) press = setTimeout(() => { navigator.vibrate?.(10); const t = e.touches[0]; convoMenu({ x: t.clientX, y: t.clientY }, a.dataset.ch); }, 500);
-}, { passive: true });
-for (const t of ['touchend', 'touchmove', 'touchcancel']) nav.addEventListener(t, () => clearTimeout(press), { passive: true });
+longPress(nav, '.s-item[data-ch]', (a, at) => convoMenu(at, a.dataset.ch));
 
 export async function setPref(ch, patch) {
   state.prefs[ch] = { ...prefOf(ch), ...patch };

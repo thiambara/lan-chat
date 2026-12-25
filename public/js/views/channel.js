@@ -1,5 +1,5 @@
 // Vue d'une conversation (canal, groupe ou message direct) : en-tête, bandeaux, historique, zone de saisie.
-import { $, esc, icon, h, desktop, batched } from '../lib/dom.js';
+import { $, $$, esc, icon, h, desktop, batched } from '../lib/dom.js';
 import { fmtOn, fmtTime, plural } from '../lib/format.js';
 import { emojiHtml } from '../lib/markdown.js';
 import { E2E } from '../lib/e2e.js';
@@ -155,7 +155,7 @@ function introEl(ch) {
   const by = c?.createdBy ? `créé par ${esc(nameOf(c.createdBy))} ` : '';
   const el = h(`<div class="intro">${weave(ch)}<div class="intro-mark">${icon(c?.private ? 'lock' : 'hash')}</div><h2>${c?.private ? '' : '#'}${esc(ch)}</h2>
     <p>${c?.description ? esc(c.description) : `C’est le tout début du canal ${c?.private ? 'privé' : ''} <b>#${esc(ch)}</b>${by ? `, ${by}` : ''}${c?.created ? ` ${esc(fmtOn(c.created))}` : ''}.`}</p>
-    <p class="intro-note">Les messages sont chiffrés de bout en bout. Mentionne <b>@tous</b> pour prévenir tout le canal ; survole un message pour y répondre dans un fil.</p>
+    <p class="intro-note">Les messages sont chiffrés de bout en bout. Mentionne <b>@tous</b> pour prévenir tout le canal ; ${matchMedia('(pointer: coarse)').matches ? 'appuie longuement sur' : 'survole'} un message pour y répondre dans un fil.</p>
     <div class="intro-actions">${isMember(ch) && !c?.archived ? `<button type="button" class="btn sm" data-intro="about">${icon('edit', 'sm')}${c?.description ? 'Modifier la description' : 'Ajouter une description'}</button>` : ''}
       ${c?.private && isMember(ch) ? `<button type="button" class="btn sm" data-intro="invite">${icon('user-plus', 'sm')}Ajouter des personnes</button>` : ''}</div></div>`);
   el.querySelector('[data-intro="about"]')?.addEventListener('click', () => openDetails(ch, 'about', true));
@@ -238,7 +238,7 @@ function paint(opening = false, msgId = null) {
   const news = data.messages.filter(m => m.id > readMark && m.user !== state.me);
   if (!news.length) return;
   barAt = Date.now();
-  $('#main').appendChild(h(`<div class="unread-bar" role="status"><span>${plural(Math.max(state.unread[ch]?.count || 0, news.length), 'nouveau message', 'nouveaux messages')} depuis ${fmtTime(news[0].ts)}</span>
+  $('#ub').appendChild(h(`<div class="unread-bar" role="status"><span>${plural(Math.max(state.unread[ch]?.count || 0, news.length), 'nouveau message', 'nouveaux messages')} depuis ${fmtTime(news[0].ts)}</span>
     <button type="button" data-ub="read">Tout lu</button><button type="button" data-ub="latest" aria-label="Aller au dernier message">${icon('down', 'sm')}</button></div>`));
 }
 export const repaint = batched(() => paint());
@@ -272,8 +272,15 @@ function checkEdges() {
   if (data.hasMore && box.scrollTop < 700) loadEdge(true);
   else if (data.hasNewer && list.distance() < 700) loadEdge(false);
 }
-let barAt = 0;
+let barAt = 0, idleTimer;
+// La date collée en haut ne sert que pendant le défilement ; à l'arrêt elle cacherait le texte en dessous
+function restDays() {
+  const top = box.getBoundingClientRect().top;
+  for (const d of $$('.day', box)) d.classList.toggle('idle', d.parentElement.getBoundingClientRect().top < top - 4);
+}
 box.addEventListener('scroll', () => {
+  if (!idleTimer) for (const d of $$('.day.idle', box)) d.classList.remove('idle');
+  clearTimeout(idleTimer); idleTimer = setTimeout(() => { idleTimer = 0; restDays(); }, 1100);
   checkEdges();
   // Arrivé tout en bas : la barre « nouveaux messages » n'a plus rien à dire
   if (list.distance() < 24 && Date.now() - barAt > 600) $('.unread-bar')?.remove();

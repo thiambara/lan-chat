@@ -16,7 +16,7 @@ export async function admin(section = 'stats') {
   const m = modal({ title: 'Administration', wide: true, cls: 'has-nav', body: `<div class="settings"><nav class="settings-nav">${TABS.map(([k, ic, l]) => `<button type="button" data-s="${k}">${icon(ic)}<span>${l}</span></button>`).join('')}</nav><div class="settings-body"></div></div>` });
   const show = s => {
     m.el.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s));
-    const el = h('<div class="settings-body"></div>');
+    const el = h('<div class="settings-body" tabindex="-1"></div>');
     $('.settings-body', m.el).replaceWith(el);
     ({ stats, ws, members })[s](el, info, i => { info = i; }).catch(e => { el.textContent = e.message; });
   };
@@ -61,7 +61,7 @@ function barChart(box, daily) {
   const max = Math.max(1, ...daily.map(d => d.messages)), pow = 10 ** Math.floor(Math.log10(max)), top = [1, 2, 5, 10].map(k => k * pow).find(v => v >= max);
   box.innerHTML = `<div class="plot" role="img" aria-label="Messages par jour sur 30 jours, au plus ${num(max)} en un jour">
       <div class="grid">${[top, top / 2, 0].map(v => `<span><em>${Number.isInteger(v) ? num(v) : ''}</em></span>`).join('')}</div>
-      <div class="cols">${daily.map((d, i) => `<div class="col" data-i="${i}" tabindex="0" aria-label="${dayName(d.day)} : ${plural(d.messages, 'message', 'messages')}"><i style="--v:${d.messages / top * 100}%"></i></div>`).join('')}</div>
+      <div class="cols" aria-hidden="true">${daily.map((d, i) => `<div class="col" data-i="${i}"><i style="--v:${d.messages / top * 100}%"></i></div>`).join('')}</div>
       <div class="chart-tip" hidden></div></div><div class="x-axis">${[0, Math.floor(daily.length / 2), daily.length - 1].map(i => `<span>${dayName(daily[i].day, { day: 'numeric', month: 'short' })}</span>`).join('')}</div>`;
   const tip = $('.chart-tip', box), plot = $('.plot', box);
   const show = e => {

@@ -99,7 +99,7 @@ function listItem({ depth, text }, st) {
   const pad = depth ? ` style="margin-left:${depth * 20}px"` : '';
   if (!task) return `<li${pad}>${inline(text)}</li>`;
   const done = task[1] !== ' ';
-  const box = st.tasks ? `<button type="button" class="tk" data-task="${st.task++}" role="checkbox" aria-checked="${done}">${icon('check')}</button>` : `<span class="tk" aria-label="${done ? 'fait' : 'à faire'}">${icon('check')}</span>`;
+  const box = st.tasks ? `<button type="button" class="tk" data-task="${st.task++}" role="checkbox" aria-checked="${done}">${icon('check')}</button>` : `<span class="tk" role="img" aria-label="${done ? 'fait' : 'à faire'}">${icon('check')}</span>`;
   return `<li class="task${done ? ' done' : ''}"${pad}>${box}<span>${inline(task[2])}</span></li>`;
 }
 

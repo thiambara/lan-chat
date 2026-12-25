@@ -1,6 +1,6 @@
 // Actions sur les messages : réagir, répondre en fil, citer, enregistrer, rappeler, épingler, transférer, modifier,
 // supprimer, marquer non lu, copier le lien… au survol, au clic droit, à l'appui long et au clavier.
-import { $, $$, esc, icon, h, on, copyText, autosize, norm } from '../lib/dom.js';
+import { $, $$, esc, icon, h, on, copyText, autosize, norm, longPress } from '../lib/dom.js';
 import { at, nextMonday, fmtFuture, fmtDur } from '../lib/format.js';
 import { extractMentions, emojiHtml, toggleTask } from '../lib/markdown.js';
 import { state, bus, isDm, isDirect, dmOther, dmId, label, nameOf, isAdmin, people } from '../core/state.js';
@@ -139,7 +139,7 @@ async function tickTask(m, i) {
   if (m.pending) return;
   const text = toggleTask(m.text, i), before = m.text;
   m.text = text; refreshMsg(m);
-  try { await patch(`/api/messages/${m.id}`, { enc: await encryptFor(m.channel, payloadOf(m, text)), mentions: m.mentions || [], silent: true }); }
+  try { await patch(`/api/messages/${m.id}`, { enc: await encryptFor(m.channel, payloadOf(m, text)), mentions: m.mentions || [] }); }
   catch (e) { m.text = before; refreshMsg(m); toast(e.message); }
 }
 async function closePoll(m) {
@@ -318,15 +318,17 @@ document.addEventListener('contextmenu', e => {
   moreMenu({ x: e.clientX, y: e.clientY, getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }, el._msg, el);
 });
 // Téléphone : appui long pour le menu, double tape pour ❤️ ou 👍 (la réaction la plus utilisée)
-let pressTimer, lastTap = { t: 0, el: null };
+let lastTap = { t: 0, el: null };
+longPress(document, '.msg', (el, at, target) => {
+  if (!el._msg || el._opts?.card || target.closest('textarea,input,video,audio')) return false;
+  lastTap.t = 0;
+  moreMenu(el, el._msg, el);
+});
 document.addEventListener('touchstart', e => {
-  const el = e.target.closest('.msg');
+  const el = e.target.closest('.msg'), now = Date.now();
   if (!el?._msg || el._opts?.card || e.target.closest('button,a,textarea,input,video,audio')) return;
-  pressTimer = setTimeout(() => { lastTap.t = 0; navigator.vibrate?.(10); moreMenu(el, el._msg, el); }, 450);
-  const now = Date.now();
-  if (lastTap.el === el && now - lastTap.t < 320) { clearTimeout(pressTimer); lastTap.t = 0; navigator.vibrate?.(10); react(el._msg, recentEmoji(1, ['👍'])[0]); } else lastTap = { t: now, el };
+  if (lastTap.el === el && now - lastTap.t < 320) { lastTap.t = 0; navigator.vibrate?.(10); react(el._msg, recentEmoji(1, ['👍'])[0]); } else lastTap = { t: now, el };
 }, { passive: true });
-for (const t of ['touchend', 'touchmove', 'touchcancel']) document.addEventListener(t, () => clearTimeout(pressTimer), { passive: true });
 on(document, 'click', '[data-huddle-join]', (e, b) => Huddle.join(b.dataset.huddleJoin));
 
 // ---------- Lecteur des messages vocaux ----------

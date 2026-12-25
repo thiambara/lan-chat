@@ -142,14 +142,14 @@ async function begin(s) {
   $('#app').hidden = false;
   connect();
   // Serveur lent ou injoignable : la dernière version connue s'affiche en attendant
-  setTimeout(() => { if (!state.ready) startOffline().catch(() => {}); }, 600);
+  setTimeout(() => { if (!state.ready) startOffline().catch(() => {}).then(() => { if (!state.connected) bus.emit('connection'); }); }, 600);
   Push.start();
   if (s.recovered) toast('Mot de passe changé. Ta clé de récupération a servi : crées-en une nouvelle.', { action: 'Créer', onAction: () => preferences('account'), duration: 20000 });
   if (s.fresh) setTimeout(welcome, 900);
 }
 // Première connexion : les deux réglages qu'il vaut mieux faire tout de suite
 function welcome() {
-  const m = modal({ title: `Bienvenue dans ${state.workspace.name}`, sub: 'Deux réglages utiles avant de commencer.',
+  const m = modal({ title: `Bienvenue dans ${state.workspace.name}`, sub: 'Trois choses utiles avant de commencer.',
     body: `<div class="welcome"><button type="button" class="row" data-w="recovery"><b>1</b><span class="row-text"><b>Créer ta clé de récupération</b><small>Pour ne pas perdre tes messages si tu oublies ton mot de passe.</small></span></button>
       <button type="button" class="row" data-w="push"><b>2</b><span class="row-text"><b>Activer les notifications</b><small>Pour être prévenu quand l’application est fermée.</small></span></button>
       <button type="button" class="row" data-w="profile"><b>3</b><span class="row-text"><b>Ajouter ta photo et ta fonction</b><small>Tes collègues te reconnaîtront plus vite.</small></span></button></div>`,

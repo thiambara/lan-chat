@@ -319,8 +319,8 @@ const RENDER = {
     }
     const q = norm($('[data-filter]', box).value.trim());
     const list = [user(state.me), ...people()].filter(u => norm(`${u.name} ${nameOf(u.name)} ${u.title}`).includes(q));
-    $('.people', box).innerHTML = list.map(u => { const st = statusOf(u.name); return `<div class="p-card" data-name="${esc(u.name)}" role="button" tabindex="0">${avatarHtml(u.name, { size: 's56', presence: true })}
-      <b>${esc(nameOf(u.name))}${u.name === state.me ? ' (toi)' : ''}</b><small>${esc(u.title || '@' + u.name)}</small>${st ? `<span class="p-st">${emojiHtml(st.emoji)} ${esc(st.text)}</span>` : ''}
+    $('.people', box).innerHTML = list.map(u => { const st = statusOf(u.name); return `<div class="p-card" data-name="${esc(u.name)}">${avatarHtml(u.name, { size: 's56', presence: true })}
+      <button type="button" class="p-name">${esc(nameOf(u.name))}${u.name === state.me ? ' (toi)' : ''}</button><small>${esc(u.title || '@' + u.name)}</small>${st ? `<span class="p-st">${emojiHtml(st.emoji)} ${esc(st.text)}</span>` : ''}
       <button type="button" class="btn sm" data-dm>${icon('thread', 'sm')}Écrire</button></div>`; }).join('') || '<div class="pane-empty">Personne ne correspond.</div>';
   },
 };

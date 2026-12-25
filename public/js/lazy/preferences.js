@@ -29,7 +29,7 @@ export function preferences(section = 'look') {
   const show = s => {
     tab = s;
     m.el.querySelectorAll('[data-s]').forEach(b => { b.classList.toggle('on', b.dataset.s === s); b.setAttribute('aria-current', b.dataset.s === s); });
-    const el = h('<div class="settings-body"></div>');
+    const el = h('<div class="settings-body" tabindex="0"></div>');
     $('.settings-body', m.el).replaceWith(el);
     PAGES[s](el);
   };

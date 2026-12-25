@@ -78,3 +78,21 @@ export function batched(fn, ms = 16) {
   return call;
 }
 export const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Appui long au doigt. Le clic et le menu natif qui suivent sont avalés : sinon le bouton sous le doigt partirait aussi.
+export function longPress(root, selector, run, ms = 450) {
+  let timer, from, fired = 0;
+  const stop = () => clearTimeout(timer);
+  root.addEventListener('touchstart', e => {
+    stop();
+    const el = e.touches.length === 1 && e.target.closest(selector);
+    if (!el) return;
+    const { clientX: x, clientY: y } = e.touches[0], target = e.target;
+    from = { x, y };
+    timer = setTimeout(() => { if (run(el, { x, y }, target) !== false) { fired = Date.now(); navigator.vibrate?.(10); } }, ms);
+  }, { passive: true });
+  root.addEventListener('touchmove', e => { const t = e.touches[0]; if (from && Math.hypot(t.clientX - from.x, t.clientY - from.y) > 10) stop(); }, { passive: true });
+  root.addEventListener('touchcancel', stop, { passive: true });
+  root.addEventListener('touchend', e => { stop(); if (fired && Date.now() - fired < 5000 && e.cancelable) e.preventDefault(); if (fired) fired = Date.now(); setTimeout(() => { fired = 0; }, 400); });
+  root.addEventListener('contextmenu', e => { if (fired) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+}
