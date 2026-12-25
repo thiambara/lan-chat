@@ -102,6 +102,20 @@ route('GET', '/api/messages', ({ me, url }) => {
     const start = Math.max(0, i - PAGE_SIZE / 2), end = Math.min(list.length, i + PAGE_SIZE / 2);
     return { messages: list.slice(start, end).map(M.out), hasMore: start > 0, hasNewer: end < list.length };
   }
+  // Aller à une date (?at=horodatage) : les messages sont rangés dans l'ordre, une recherche par moitiés suffit
+  const at = Number(url.searchParams.get('at'));
+  if (at) {
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (list[mid].ts < at) lo = mid + 1; else hi = mid; }
+    const start = Math.max(0, lo - 10), end = Math.min(list.length, start + PAGE_SIZE);
+    return { messages: list.slice(start, end).map(M.out), hasMore: start > 0, hasNewer: end < list.length, first: list[Math.min(lo, list.length - 1)]?.id || null };
+  }
+  // Suite de l'historique vers le présent (?after=id), quand on remonte d'un lien ou d'une date
+  const after = Number(url.searchParams.get('after'));
+  if (after) {
+    const start = M.lowerBound(list, after + 1), end = Math.min(list.length, start + PAGE_SIZE);
+    return { messages: list.slice(start, end).map(M.out), hasMore: start > 0, hasNewer: end < list.length };
+  }
   const before = Number(url.searchParams.get('before')) || Infinity;
   const end = before === Infinity ? list.length : M.lowerBound(list, before);
   const start = Math.max(0, end - PAGE_SIZE);
@@ -134,7 +148,7 @@ route('GET', '/api/activity', ({ me }) => {
     if (m.user === me) { if (Object.values(m.reactions || {}).some(u => u.some(x => x !== me))) items.push({ kind: 'reaction', message: M.out(m) }); return; }
     if (!M.isMember(me, m.channel)) return;
     if (!M.isDm(m.channel) && ((m.mentions || []).includes(me) || (m.mentions || []).includes('here'))) items.push({ kind: 'mention', message: M.out(m) });
-    else if (m.parent && M.byId.has(m.parent) && (M.byId.get(m.parent).user === me || (M.replies.get(m.parent) || []).some(x => x.user === me && x.id < m.id))) items.push({ kind: 'reply', message: m });
+    else if (m.parent && M.byId.has(m.parent) && (M.byId.get(m.parent).user === me || (M.replies.get(m.parent) || []).some(x => x.user === me && x.id < m.id))) items.push({ kind: 'reply', message: M.out(m) });
   });
   return { items };
 });

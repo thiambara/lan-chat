@@ -157,6 +157,8 @@ function buildIndex() {
   entry.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } });
   return entry;
 }
+// Change dès qu'un fichier de l'application change : les onglets ouverts proposent alors de se recharger
+const buildId = () => index?.etag.slice(1, 9) || '';
 const warmup = () => { scan(); return compressing; };
 
 function serveStatic(req, res, pathname, query) {
@@ -179,4 +181,4 @@ function serveStatic(req, res, pathname, query) {
   return true;
 }
 
-module.exports = { SECURITY_HEADERS, HttpError, fail, json, readJson, isB64, validEnc, cleanEnc, str, arr, strings, route, match, serveStatic, warmup };
+module.exports = { SECURITY_HEADERS, HttpError, fail, json, readJson, isB64, validEnc, cleanEnc, str, arr, strings, route, match, serveStatic, warmup, buildId };

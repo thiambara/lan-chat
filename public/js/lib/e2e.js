@@ -7,11 +7,13 @@
 //   (pour se connecter depuis un autre poste) et gardée localement en CryptoKey non exportable (IndexedDB).
 // - Message privé : clé AES-GCM dérivée de ECDH(moi, l'autre) + HKDF.
 // - Canal : clé AES-GCM aléatoire, distribuée à chaque membre chiffrée via ECDH(expéditeur, destinataire) + HKDF.
+// - Clé de récupération : code aléatoire de 160 bits, dont on dérive (HKDF) les deux mêmes sortes de clés que du
+//   mot de passe. Elle chiffre une seconde copie de la clé privée, pour ne pas tout perdre en oubliant son mot de passe.
 // - Chaque chiffrement AES-GCM utilise un IV aléatoire et le nom du canal comme données authentifiées (AAD),
 //   pour qu'un message ne puisse pas être déplacé d'un canal à l'autre.
 export const E2E = (() => {
   const te = new TextEncoder(), td = new TextDecoder();
-  const subtle = window.crypto && crypto.subtle;
+  const subtle = globalThis.crypto && crypto.subtle;
   const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 
   const b64 = buf => {
@@ -23,7 +25,7 @@ export const E2E = (() => {
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const randomB64 = n => b64(crypto.getRandomValues(new Uint8Array(n)));
   const aad = s => (s ? te.encode(s) : new Uint8Array(0));
-  const available = () => !!(window.isSecureContext && subtle);
+  const available = () => !!(globalThis.isSecureContext && subtle);
 
   async function deriveFromPassword(password, saltB64) {
     const base = await subtle.importKey('raw', te.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -62,6 +64,29 @@ export const E2E = (() => {
   async function openIdentity(encKey, encPriv) {
     const pkcs8 = await decrypt(encKey, encPriv, 'identity');
     return subtle.importKey('pkcs8', pkcs8, CURVE, false, ['deriveBits']);
+  }
+
+  // Nouvelle enveloppe pour la clé privée (changement de mot de passe, clé de récupération) : elle n'est
+  // déchiffrée que le temps de la re-chiffrer.
+  async function rewrapIdentity(fromKey, encPriv, toKey) {
+    const pkcs8 = await decrypt(fromKey, encPriv, 'identity');
+    const out = await encrypt(toKey, pkcs8, 'identity');
+    pkcs8.fill(0);
+    return out;
+  }
+  // ----- Clé de récupération -----
+  // Alphabet sans caractères ambigus (ni 0/O, ni 1/I/L) : le code se recopie à la main
+  const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  function newRecoveryCode() {
+    let out = '';
+    while (out.length < 32) for (const b of crypto.getRandomValues(new Uint8Array(48))) if (b < 248 && out.length < 32) out += ALPHABET[b % 31];
+    return out.match(/.{4}/g).join('-');
+  }
+  async function deriveFromRecovery(code) {
+    const clean = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const base = await subtle.importKey('raw', te.encode(clean), 'HKDF', false, ['deriveBits']);
+    const bits = async info => new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('lanchat-recovery'), info: te.encode(info) }, base, 256));
+    return { authKey: b64(await bits('auth')), encKey: await subtle.importKey('raw', await bits('enc'), 'AES-GCM', false, ['encrypt', 'decrypt']) };
   }
 
   // ----- Clés partagées (ECDH + HKDF) -----
@@ -137,7 +162,7 @@ export const E2E = (() => {
   function reset() { pubCache.clear(); sharedCaches = new WeakMap(); }
 
   return {
-    available, randomB64, deriveFromPassword, createIdentity, openIdentity,
+    available, randomB64, deriveFromPassword, createIdentity, openIdentity, rewrapIdentity, newRecoveryCode, deriveFromRecovery,
     dmKey, newChannelKey, wrapChannelKey, unwrapChannelKey,
     encryptPayload, decryptPayload, encryptFile, decryptFile, safetyNumber,
     saveSession, loadSession, clearSession, reset,

@@ -1,35 +1,51 @@
-// Catalogue d'emoji : "emoji|mot-clé,mot-clé" (mots-clés en français + quelques équivalents anglais pour :shortcodes:)
+// Catalogue d'emoji : "emoji|mot-clé,mot-clé" (français, et quelques équivalents anglais pour les :raccourcis:)
 export const EMOJI_CATS = [
-  ['Smileys', `😀|sourire,grin 😃|content,smiley 😄|rire,smile 😁|dents,grin 😆|mdr,laugh 😅|sueur,sweat 😂|lol,joy 🤣|ptdr,rofl
+  ['Smileys', '😀', `😀|sourire,grin 😃|content,smiley 😄|rire,smile 😁|dents,beaming 😆|mdr,laugh 😅|sueur,sweat 😂|lol,joy 🤣|ptdr,rofl
     🙂|ok,slight 🙃|ironie,upside 😉|clin,wink 😊|timide,blush 😇|ange,innocent 🥰|amour,love 😍|coeur,heart_eyes 🤩|wow,star_struck
-    😘|bisou,kiss 😋|miam,yum 😛|langue,tongue 😜|fou,crazy 🤪|zinzin,zany 🤑|argent,money 🤗|calin,hug 🤭|oups,giggle
-    🤫|chut,shh 🤔|reflechir,think 🤐|silence,zip 🤨|doute,hmm 😐|neutre,neutral 😑|bof,expressionless 😶|sans_voix 😏|malin,smirk
-    😒|blase,unamused 🙄|yeux_ciel,eyeroll 😬|gene,grimace 😌|soulage,relieved 😔|triste,pensive 😪|fatigue,sleepy 😴|dodo,sleep
-    😷|malade,mask 🤒|fievre,sick 🤯|boom,mindblown 🥳|fete,partying 😎|cool,sunglasses 🤓|nerd,geek 🧐|monocle,inspect
-    😕|confus,confused 😟|inquiet,worried 😮|oh,surprise 😲|choc,astonished 🥺|stp,please 😢|pleure,cry 😭|sanglot,sob
-    😱|peur,scream 😤|grr,triumph 😡|colere,rage 🤬|insulte,cursing 💀|mort,skull 💩|caca,poop 🤡|clown 👻|fantome,ghost
-    👽|alien 🤖|robot,bot 🫠|fondre,melting 🫡|salut_militaire,salute`],
-  ['Gestes', `👍|+1,ok,pouce,like,thumbsup 👎|-1,non,dislike 👌|parfait,ok_hand ✌️|paix,victoire,peace 🤞|croise,doigts,fingers_crossed
-    🤝|accord,deal,handshake 👏|bravo,clap 🙌|youpi,hourra,raised_hands 🙏|merci,svp,pray 💪|force,muscle 👀|yeux,regarde,eyes
-    👋|salut,coucou,wave ✋|stop,main,hand 🤙|appelle,call_me 👉|droite,right 👈|gauche,left 👆|haut,up ☝️|un,point
-    👇|bas,down 🤷|sais_pas,shrug 🤦|facepalm,consterne 🙋|moi,question,raising_hand 🧠|cerveau,brain 🫶|coeur_mains,heart_hands`],
-  ['Symboles', `❤️|coeur,heart,rouge 🧡|orange 💛|jaune,yellow 💚|vert,green 💙|bleu,blue 💜|violet,purple 🖤|noir,black 💔|brise,broken
-    💯|cent,100 🔥|feu,fire,top ✨|brille,sparkles ⭐|etoile,star ⚡|eclair,rapide,zap 💥|boom,collision 🎉|tada,fete,party
-    🎊|confetti 🎁|cadeau,gift 🏆|trophee,win,trophy 🥇|or,premier,gold 🚀|fusee,ship,rocket ✅|valide,check,done ✔️|coche
-    ❌|non,erreur,x ⚠️|attention,warning ❓|question ❗|important,exclamation 💡|idee,idea 📌|epingle,pin 📎|trombone,paperclip
-    🔗|lien,link 📝|note,memo 📅|date,calendrier,calendar ⏰|reveil,alarm ⏳|attente,sablier,hourglass 🆗|ok_bouton 🆘|sos 🚨|alerte,alert`],
-  ['Bureau & dev', `💻|ordi,laptop 🖥️|ecran,desktop ⌨️|clavier,keyboard 🖱️|souris,mouse 🐛|bug 🔧|fix,cle,wrench 🛠️|outils,tools
-    ⚙️|config,engrenage,gear 🧪|test 📦|paquet,package,colis 🔒|securite,lock 🔑|cle,key 🗑️|poubelle,trash 📊|stats,chart
-    📈|hausse,up 📉|baisse,down 🧹|nettoyage,cleanup 🚧|travaux,wip 🧵|fil,thread 🐳|docker,baleine 🐘|php,elephant 🐍|python,serpent
-    ☁️|cloud,nuage 🌐|web,internet 📱|mobile,phone 🗂️|dossier,folder 📁|fichier,file 🧾|facture,receipt 💰|budget,cash 📣|annonce,announce`],
-  ['Nourriture & loisirs', `☕|cafe,coffee 🍵|the,tea 🧃|jus,juice 🍺|biere,beer 🥐|croissant 🍕|pizza 🍔|burger 🍟|frites,fries
-    🍗|poulet,chicken 🍚|riz,rice 🥭|mangue,mango 🍉|pasteque,watermelon 🍰|gateau,cake 🍫|chocolat ⚽|foot,soccer 🏀|basket
-    🎮|jeu,game 🎵|musique,music 🎬|film,movie 🏖️|plage,vacances,beach ✈️|avion,voyage,plane 🌞|soleil,sun 🌧️|pluie,rain 🌙|nuit,moon`],
+    😘|bisou,kiss 😗|bisous,kissing 😋|miam,yum 😛|langue,tongue 😜|fou,crazy 🤪|zinzin,zany 😝|beurk_rire,squint 🤑|argent,money 🤗|calin,hug 🤭|oups,giggle
+    🤫|chut,shh 🤔|reflechir,think 🫢|choque_main,gasp 🫣|jeter_oeil,peek 🤐|silence,zip 🤨|doute,hmm 😐|neutre,neutral 😑|bof,expressionless 😶|sans_voix,no_mouth 😏|malin,smirk
+    😒|blase,unamused 🙄|yeux_ciel,eyeroll 😬|gene,grimace 🤥|menteur,pinocchio,lying 😌|soulage,relieved 😔|triste,pensive 😪|fatigue,sleepy 🤤|bave,drool 😴|dodo,sleep
+    😷|malade,mask 🤒|fievre,sick 🤕|blesse,bandage,hurt 🤢|nausee,nauseated 🤮|vomir,vomit 🤧|rhume,sneeze 🥵|chaud,hot 🥶|froid,cold 🥴|etourdi,woozy 😵|ko,dizzy 😵‍💫|tourne,spiral 🤯|boom,mindblown
+    🤠|cowboy 🥳|fete,partying 🥸|deguise,disguise 😎|cool,sunglasses 🤓|nerd,geek 🧐|monocle,inspect
+    😕|confus,confused 😟|inquiet,worried 🙁|decu,frown 😮|oh,surprise 😯|etonne,hushed 😲|choc,astonished 😳|gene_rouge,flushed 🥺|stp,please 🥹|emu,touched 😨|peureux,fearful 😰|angoisse,anxious 😥|ouf,phew 😢|pleure,cry 😭|sanglot,sob
+    😱|peur,scream 😖|frustre,confounded 😣|persevere 😞|deception,disappointed 😓|galere,downcast 😩|epuise,weary 😫|creve,tired 🥱|ennui,yawn 😤|grr,triumph 😡|colere,rage 😠|fache,angry 🤬|insulte,cursing 😈|diable,imp 👿|demon,devil
+    💀|mort,skull ☠️|danger_mort,crossbones 💩|caca,poop 🤡|clown 👹|ogre 👻|fantome,ghost 👽|alien 👾|pixel,invader 🤖|robot,bot 🫠|fondre,melting 🫡|salut_militaire,salute 🫥|invisible,dotted 😺|chat_content,cat_smile 🙈|vois_rien,see_no_evil 🙉|entends_rien,hear_no_evil 🙊|dis_rien,speak_no_evil`],
+  ['Gestes et personnes', '👋', `👍|+1,pouce,like,thumbsup 👎|-1,dislike,thumbsdown 👌|parfait,ok_hand 🤌|italien,pinched 🤏|petit,pinch ✌️|paix,victoire,peace 🤞|croise,doigts,fingers_crossed 🤟|love_you 🤘|rock,metal
+    🤝|accord,deal,handshake 👏|bravo,clap 🙌|youpi,hourra,raised_hands 👐|mains_ouvertes,open_hands 🤲|douaa,paumes,palms 🙏|merci,svp,pray 💪|force,muscle 👀|yeux,regarde,eyes 👁️|oeil,eye
+    👋|salut,coucou,wave 🖐️|main_ouverte ✋|stop,main,hand 🖖|spock,vulcan 🤙|appelle,call_me 👉|droite,right 👈|gauche,left 👆|haut,up ☝️|un,point 👇|bas,down 🫵|toi,you ✊|poing,fist 👊|check,punch ✍️|ecrire,writing 💅|vernis,nails 🤳|selfie
+    🤷|sais_pas,shrug 🤦|facepalm,consterne 🙋|moi,question,raising_hand 🙅|non_non,no_good 🙆|daccord,ok_woman 💁|info,tipping 🙇|desole,bow 🧠|cerveau,brain 🫶|coeur_mains,heart_hands 👂|oreille,ear 👣|traces,footprints
+    👶|bebe,baby 🧒|enfant,child 👩‍💻|developpeuse,technologist 👨‍💻|developpeur,coder 🧑‍🏫|prof,teacher 🧑‍🔧|mecano,mechanic 🧑‍🍳|chef,cuisine,cook 🧑‍⚕️|medecin,doctor 👷|chantier,worker 🕵️|detective,spy 🥷|ninja 🦸|heros,superhero 🧙|magicien,mage 🧕|voile,hijab 🎅|pere_noel,santa 👨‍👩‍👧|famille,family 🏃|courir,run 🚶|marcher,walk 💃|danse,dance 🕺|danseur,disco 🧘|zen,yoga 👑|couronne,crown`],
+  ['Symboles', '❤️', `❤️|coeur,heart,rouge 🧡|orange 💛|jaune,yellow 💚|vert,green 💙|bleu,blue 🩵|ciel,light_blue 💜|violet,purple 🤎|marron,brown 🖤|noir,black 🤍|blanc,white 💔|brise,broken ❤️‍🔥|passion,heart_fire 💕|coeurs,two_hearts 💖|coeur_brillant 💘|cupidon,cupid
+    💯|cent,100 🔥|feu,fire,top ✨|brille,sparkles ⭐|etoile,star 🌟|etoile_brillante,glowing ⚡|eclair,rapide,zap 💥|boom2,collision 💫|vertige 💦|gouttes,drops 💤|zzz 🎉|tada,party
+    🎊|confetti 🎈|ballon,balloon 🎁|cadeau,gift 🎂|anniversaire,birthday 🎄|noel,sapin,christmas 🏆|trophee,win,trophy 🥇|premier,gold 🥈|deuxieme,silver 🥉|troisieme,bronze 🏅|medaille,medal 🎖️|medaille_militaire 🚀|fusee,ship,rocket
+    ✅|valide,check,done ✔️|coche ☑️|case_cochee,ballot ❌|non,erreur,x ❎|croix_verte ⭕|cercle,circle 🚫|interdit,forbidden ⛔|sens_interdit,no_entry 🛑|arret,stop_sign ⚠️|attention,warning ❓|question ❗|important,exclamation ‼️|double_exclamation 💡|idee,idea 💬|bulle,message,speech 💭|pensee,thought 🗯️|colere_bulle
+    📌|epingle,pin 📍|lieu,location 📎|trombone,paperclip 🔗|lien,link ➕|plus ➖|moins,minus ➡️|fleche_droite,arrow_right ⬅️|fleche_gauche,arrow_left ⬆️|fleche_haut,arrow_up ⬇️|fleche_bas,arrow_down 🔄|recharger,sync 🔁|repeter,repeat 🔴|rouge_rond,red_circle 🟠|orange_rond 🟡|jaune_rond 🟢|vert_rond,green_circle 🔵|bleu_rond,blue_circle ⚫|noir_rond ⚪|blanc_rond
+    🆗|ok_bouton 🆘|sos 🆕|nouveau,new 🆙|up2 🆓|gratuit,free 🔝|top2 🔜|bientot,soon 🚨|alerte,alert ♻️|recycler,recycle ☮️|paix2 ☪️|croissant_etoile,islam ✝️|croix,christian 🔞|dix_huit ™️|marque,tm ©️|copyright ♾️|infini,infinity`],
+  ['Travail et objets', '💼', `💼|travail,mallette,work 💻|ordi,laptop 🖥️|ecran,desktop ⌨️|clavier,keyboard 🖱️|souris,mouse 🖨️|imprimante,printer 📱|mobile,phone ☎️|telephone 📞|appel,call 🔋|batterie,battery 🔌|prise,plug 💾|disquette,save 💿|cd 🐛|bug 🔧|cle_anglaise,fix,wrench 🔨|marteau,hammer 🛠️|outils,tools
+    ⚙️|config,engrenage,gear 🧪|test,labo 🔬|microscope 🔭|telescope 📡|antenne,satellite 📦|paquet,package,colis 🔒|securite,lock 🔓|ouvert,unlock 🔑|cle,key 🛡️|bouclier,shield 🗑️|poubelle,trash 📊|stats,chart
+    📈|hausse 📉|baisse 🧹|nettoyage,cleanup 🚧|travaux,wip 🧵|fil,thread 🐳|docker,baleine 🐘|php,elephant 🐍|python,serpent
+    ☁️|cloud,nuage 🌐|web,internet 🗂️|classeur 📁|dossier,folder 📂|dossier_ouvert 📄|fichier,file,page 📃|document 📑|onglets 📋|presse_papiers,clipboard 📝|note,memo ✏️|crayon,pencil 🖊️|stylo,pen 🖍️|crayon_couleur 📚|livres,books 📖|livre,book 📰|journal,news 🗞️|presse 🏷️|etiquette,label 🔖|signet,bookmark
+    🧾|facture,receipt 💰|budget,sac 💵|billet,cash 💳|carte,card 🪙|piece,coin 📣|annonce,announce 📢|haut_parleur,loudspeaker 🔔|cloche,bell 🔕|silencieux,no_bell 📅|date,calendrier,calendar 📆|agenda ⏰|reveil,alarm ⏱️|chrono,stopwatch ⏳|attente,sablier,hourglass ⌛|fini_sablier 🕐|heure,clock 📥|recu,inbox 📤|envoye,outbox 📧|email,mail 📨|courrier 📮|boite_lettres ✂️|ciseaux,scissors 📐|equerre 📏|regle,ruler 🧮|boulier,calcul 🔍|loupe,search 🔎|chercher 💊|medicament,pill 🩺|stethoscope 🧰|boite_outils,toolbox 🧲|aimant,magnet 🪄|baguette,magic 🎯|cible,objectif,target 🧩|puzzle 🕹️|manette 📷|photo,camera 📹|video 🎥|cinema 🎤|micro,mic 🎧|casque,headphones 🔊|son,volume 🔇|muet,mute 🕯️|bougie,candle 🪑|chaise,chair 🚪|porte,door 👓|lunettes,glasses 👔|cravate,tie 👗|robe,dress 👟|basket_chaussure,sneaker 🎒|sac_dos,backpack`],
+  ['Nature', '🌿', `🌿|herbe,herb 🌱|pousse,seedling 🌳|arbre,tree 🌴|palmier,palm,conge 🌵|cactus 🌾|mil,riz_plante,rice 🍀|trefle,chance,luck 🍁|feuille,automne 🌸|fleur,cerisier,blossom 🌹|rose 🌺|hibiscus,bissap 🌻|tournesol,sunflower 💐|bouquet
+    🌞|soleil,sun ☀️|beau,sunny ⛅|eclaircie 🌥️|nuageux 🌧️|pluie,rain ⛈️|orage,storm 🌩️|foudre ❄️|neige,snow ☃️|bonhomme,snowman 🌈|arc_en_ciel,rainbow 🌊|vague,mer,ocean 🌙|lune,moon,nuit 🌕|pleine_lune ⭐|etoile2 🌍|terre,afrique,earth 🌎|ameriques 🌏|asie 💨|vent,wind 💧|goutte,eau,water
+    🐶|chien,dog 🐱|chat,cat 🐭|petite_souris 🐰|lapin,rabbit 🦊|renard,fox 🐻|ours,bear 🐼|panda 🐨|koala 🦁|lion 🐯|tigre,tiger 🐮|vache,cow 🐷|cochon,pig 🐸|grenouille,frog 🐵|singe,monkey 🐔|poule,chicken2 🐧|pingouin,penguin 🐦|oiseau,bird 🦅|aigle,eagle 🦉|hibou,owl 🦄|licorne,unicorn 🐝|abeille,bee 🦋|papillon,butterfly 🐌|escargot,lent,snail 🐢|tortue,turtle 🐙|pieuvre,octopus 🐠|poisson,fish 🐬|dauphin,dolphin 🦈|requin,shark 🐊|crocodile 🐪|chameau,camel 🦒|girafe,giraffe 🦓|zebre 🐑|mouton,tabaski,sheep 🐐|chevre,goat 🐎|cheval,horse 🐾|pattes,paws 🐞|coccinelle 🕷️|araignee,spider 🦖|dinosaure,trex`],
+  ['Nourriture', '☕', `☕|cafe,coffee 🍵|the,ataya,tea 🧃|jus,juice 🥤|soda 🧋|bubble_tea 🥛|lait,milk 🍺|biere,beer 🍻|sante,cheers 🥂|champagne,trinquer 🍷|vin,wine 🧊|glacon,ice 🥐|croissant 🥖|baguette_pain,bread 🍞|pain 🧀|fromage,cheese 🥚|oeuf,egg 🍳|petit_dej,cooking 🥞|crepes,pancakes 🍕|pizza 🍔|burger 🍟|frites,fries 🌭|hot_dog 🥪|sandwich 🌮|tacos 🥙|kebab,chawarma 🥗|salade,salad
+    🍗|poulet,yassa,chicken 🥩|viande,dibi,meat 🍖|os,mafe 🍚|bol_riz 🍛|curry,thieboudienne,thieb 🍝|pates,spaghetti 🍜|nouilles,noodles 🍲|soupe,ragout,stew 🍣|sushi 🍤|crevette,shrimp 🐟|poisson2 🥟|raviole,fataya
+    🥭|mangue,mango 🍉|pasteque,watermelon 🍌|banane,banana 🍍|ananas,pineapple 🍊|mandarine,tangerine 🍋|citron,lemon 🍎|pomme,apple 🍓|fraise,strawberry 🍇|raisin,grapes 🍒|cerise,cherries 🥥|coco,coconut 🥑|avocat,avocado 🍅|tomate 🌶️|piment,pepper,spicy 🥕|carotte,carrot 🌽|mais,corn 🧅|oignon,onion 🥜|arachide,peanut
+    🍰|gateau,cake 🧁|cupcake 🍩|beignet,donut 🍪|biscuit,cookie 🍫|chocolat 🍬|bonbon,candy 🍭|sucette 🍯|miel,honey 🍦|glace,ice_cream 🍿|popcorn 🧂|sel,salt 🍽️|repas,dejeuner,meal 🍴|couverts`],
+  ['Loisirs et voyages', '✈️', `⚽|foot,soccer 🏀|basket_ball 🏈|rugby,football 🎾|tennis 🏐|volley 🏓|ping_pong 🥊|boxe,boxing 🥋|judo,karate 🤼|lutte,wrestling 🏊|nager,swim 🚴|velo_course,cycling 🏋️|muscu,gym 🎮|jeu,game 🎲|des,dice ♟️|echecs,chess 🃏|joker 🎵|musique,music 🎶|notes 🎸|guitare,guitar 🥁|tambour,djembe,drum 🎹|piano 🎺|trompette 🎨|art,peinture 🎭|theatre 🎬|film,movie 🎟️|ticket 🎫|billet_entree
+    🏠|maison,home 🏢|bureau,office 🏭|usine,factory 🏥|hopital 🏫|ecole,school 🏦|banque,bank 🏪|boutique,shop 🏨|hotel 🕌|mosquee,mosque ⛪|eglise,church 🏛️|musee,institution 🏗️|construction 🏟️|stade,stadium 🏖️|plage,vacances,beach 🏝️|ile,island 🏕️|camping ⛺|tente ⛰️|montagne,mountain 🌅|lever_soleil,sunrise 🌃|ville_nuit 🗺️|carte_monde,map 🧭|boussole,compass
+    ✈️|avion,voyage,plane 🛫|decollage 🛬|atterrissage 🚁|helico 🚗|voiture,car 🚕|taxi 🚌|bus,car_rapide 🚐|minibus,ndiaga_ndiaye 🚑|ambulance 🚒|pompiers 🚓|police 🚚|livraison,camion,truck 🛵|scooter,jakarta 🏍️|moto 🚲|velo,bike 🛴|trottinette 🚆|train,ter 🚇|metro ⛵|voilier,sail 🚤|bateau,boat 🛶|pirogue,canoe ⛽|essence,fuel 🚦|feu_rouge,traffic 🧳|valise,luggage`],
+  ['Drapeaux', '🇸🇳', `🇸🇳|senegal 🇨🇮|cote_ivoire 🇲🇱|mali 🇲🇷|mauritanie 🇬🇲|gambie 🇬🇳|guinee 🇬🇼|guinee_bissau 🇧🇫|burkina 🇧🇯|benin 🇹🇬|togo 🇳🇪|niger 🇳🇬|nigeria 🇬🇭|ghana 🇨🇲|cameroun 🇬🇦|gabon 🇨🇩|rdc,congo_kinshasa 🇨🇬|congo 🇨🇻|cap_vert 🇲🇦|maroc 🇩🇿|algerie 🇹🇳|tunisie 🇪🇬|egypte 🇿🇦|afrique_sud 🇷🇼|rwanda 🇰🇪|kenya 🇲🇬|madagascar
+    🇫🇷|france 🇧🇪|belgique 🇨🇭|suisse 🇨🇦|canada 🇱🇺|luxembourg 🇪🇸|espagne 🇵🇹|portugal 🇮🇹|italie 🇩🇪|allemagne 🇬🇧|royaume_uni 🇺🇸|usa 🇧🇷|bresil 🇨🇳|chine 🇯🇵|japon 🇮🇳|inde 🇸🇦|arabie 🇦🇪|emirats 🇹🇷|turquie 🇪🇺|europe 🏁|damier,finish 🚩|drapeau,flag 🏳️|drapeau_blanc 🏴‍☠️|pirate`],
 ];
 export const EMOJIS = [];
-for (const [cat, list] of EMOJI_CATS) {
+const seen = new Set();
+for (const [cat, , list] of EMOJI_CATS) {
   for (const entry of list.trim().split(/\s+/)) {
     const [ch, kws] = entry.split('|');
+    if (seen.has(ch)) continue;
+    seen.add(ch);
     EMOJIS.push({ ch, cat, kw: (kws || '').split(',').filter(Boolean) });
   }
 }

@@ -1,46 +1,53 @@
 // Notifications : son, toast dans l'onglet, notification du système quand l'onglet est en arrière-plan.
-// Règles : jamais pour ses propres messages ni pour la conversation qu'on regarde ; rien pendant une pause
-// (« ne pas déranger ») ; un canal en sourdine ne notifie que les mentions ; le niveau choisi dans les préférences.
+// Règles (les mêmes que pour les notifications push, côté serveur) : jamais pour ses propres messages ni pour ce qu'on
+// est en train de lire ; rien pendant une pause ou les heures calmes ; une conversation en sourdine ne notifie que les
+// mentions explicites ; sinon, le niveau choisi dans les préférences.
 import { plainPreview } from '../lib/markdown.js';
 import { ping } from '../lib/sound.js';
-import { state, isDm, label, nameOf, prefOf, mentionsMe, isDnd } from '../core/state.js';
+import { state, bus, isDm, label, nameOf, prefOf, mentionsMe, isDnd, inQuiet } from '../core/state.js';
+import { isLooking } from '../core/presence.js';
 import { openConvo } from '../core/router.js';
+import { Push } from '../core/push.js';
 import { toast } from './layer.js';
 import { openThread } from './thread.js';
-import { notifyLevel } from './settings.js';
 
-const preview = m => m.text ? plainPreview(m.text, 140)
+export const notifyLevel = () => state.settings.notify?.level || 'mentions'; // all | mentions | none
+const files = m => m.atts?.length && (m.atts[0].voice ? 'Message vocal' : m.atts.length > 1 ? `${m.atts.length} fichiers` : `Fichier : ${m.atts[0].name || ''}`);
+export const previewOf = m => m.text ? plainPreview(m.text, 140)
   : m.poll ? `Sondage : ${m.poll.question}` : m.shared ? 'a transféré un message'
-  : m.call ? (m.call.kind === 'group' ? 'Appel de groupe' : m.call.status === 'ended' ? 'Appel audio terminé' : 'Appel manqué')
-  : m.file ? (m.file.voice ? 'Message vocal' : `Fichier : ${m.file.name || ''}`) : 'Message chiffré';
+  : m.call ? (m.call.kind === 'group' ? 'Appel de groupe' : m.call.status === 'ended' ? 'Appel terminé' : 'Appel manqué')
+  : files(m) || 'Message chiffré';
 
-export function notify(m, { visible }) {
-  if (m.user === state.me || isDnd(state.me)) return;
+// Notification du système, seulement si l'onglet n'est pas visible et que l'appareil ne reçoit pas déjà les push
+export function systemNotify(title, body, tag, run) {
+  if (!document.hidden || Push.on || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(title, { body, tag: 'lanchat-' + tag, icon: '/icons/192.png' });
+    n.onclick = () => { window.focus(); run(); n.close(); };
+  } catch {} // Android : seulement possible depuis le service worker
+}
+export function notify(m) {
+  if (m.user === state.me || isDnd(state.me) || inQuiet() || m.call?.status === 'ended') return;
   const inThread = !!m.parent && (m.participants || []).includes(state.me);
-  const direct = isDm(m.channel) || mentionsMe(m) || inThread;
+  const named = (m.mentions || []).includes(state.me) || (m.mentions || []).includes('here');
+  if (m.parent && !inThread && !m.broadcast && !(m.mentions || []).includes(state.me)) return;
   const level = notifyLevel();
-  if (level === 'none' || (level === 'mentions' && !direct) || (!direct && prefOf(m.channel).muted)) return;
-  if (m.parent && !inThread && !m.broadcast) return;
-  if (visible && !document.hidden) return;
-  const open = () => { openConvo(m.channel); if (m.parent) openThread(m.parent, m.id); };
-  const where = inThread ? `Fil · ${label(m.channel)}` : label(m.channel);
+  if (level === 'none' || (prefOf(m.channel).muted && !(named && !isDm(m.channel)))) return;
+  if (level === 'mentions' && !mentionsMe(m) && !inThread) return;
+  if (state.reading(m)) return;
+  const open = () => { openConvo(m.channel, m.parent ? null : m.id); if (m.parent) openThread(m.parent, m.id); };
+  const where = inThread ? `Fil · ${label(m.channel)}` : label(m.channel), who = nameOf(m.user), dm = isDm(m.channel);
+  const quiet = state.settings.notify?.preview === false;
   ping();
-  if (!document.hidden) {
-    toast(`${nameOf(m.user)}${isDm(m.channel) ? '' : ' · ' + where} : ${preview(m).slice(0, 70)}`, { onClick: open, key: m.channel });
-    return;
-  }
-  if ('Notification' in window && Notification.permission === 'granted') {
-    const n = new Notification(isDm(m.channel) ? nameOf(m.user) : `${nameOf(m.user)} · ${where}`, { body: preview(m), tag: 'lanchat-' + (m.parent || m.channel), icon: '/icon.svg' });
-    n.onclick = () => { window.focus(); open(); n.close(); };
-  }
+  if (isLooking() || !document.hidden) toast(`${who}${dm ? '' : ' · ' + where} : ${previewOf(m).slice(0, 80)}`, { onClick: open, key: m.channel });
+  systemNotify(dm ? who : `${who} · ${where}`, quiet ? 'Nouveau message' : previewOf(m), m.parent ? 't' + m.parent : m.channel, open);
 }
 export function notifyReminder(s) {
-  const m = s.message;
-  const open = () => openConvo(m.channel, m.parent && !m.broadcast ? m.parent : m.id);
+  const m = s.message, open = () => { openConvo(m.channel, m.parent && !m.broadcast ? null : m.id); if (m.parent && !m.broadcast) openThread(m.parent, m.id); };
   ping();
-  toast(`Rappel : ${nameOf(m.user)} · ${preview(m).slice(0, 60)}`, { action: 'Voir', onAction: open, duration: 12000 });
-  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    const n = new Notification('Rappel', { body: `${nameOf(m.user)} : ${preview(m)}`, tag: 'lanchat-reminder-' + s.id, icon: '/icon.svg' });
-    n.onclick = () => { window.focus(); open(); n.close(); };
-  }
+  toast(`Rappel : ${nameOf(m.user)} · ${previewOf(m).slice(0, 60)}`, { action: 'Voir', onAction: open, duration: 20000 });
+  systemNotify('Rappel', `${nameOf(m.user)} : ${previewOf(m)}`, 'reminder-' + s.id, open);
 }
+bus.on('message', notify);
+bus.on('reminder', notifyReminder);
+bus.on('read', key => Push.clear(key.startsWith('t:') ? 't' + key.slice(2) : key));

@@ -3,7 +3,7 @@
 import { state, bus } from './state.js';
 import { store } from '../lib/store.js';
 
-export const VIEWS = ['threads', 'activity', 'later', 'drafts', 'browse', 'search', 'people'];
+export const VIEWS = ['unreads', 'threads', 'activity', 'later', 'drafts', 'files', 'browse', 'search', 'people'];
 
 export function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/');

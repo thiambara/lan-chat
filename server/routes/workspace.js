@@ -8,7 +8,7 @@ const rt = require('../realtime');
 const huddles = require('./calls');
 const { dropSessions } = require('./auth');
 const push = require('../push');
-const { route, fail, str } = require('../http');
+const { route, fail, str, buildId } = require('../http');
 const { MAX_AVATAR, MAX_EMOJI, EMOJI_NAME_RE, UPLOAD_DIR, VERSION } = require('../config');
 
 // ---------- Flux temps réel ----------
@@ -21,7 +21,7 @@ function hello(me, session) {
     if (M.chanKeys[c.name]?.[me]) mine[c.name] = M.chanKeys[c.name][me];
   }
   return {
-    me, version: VERSION, session: session.id,
+    me, version: VERSION, build: buildId(), session: session.id,
     settings: M.settingsOf(me),
     push: push.publicKey(),
     emojis: [...M.emojis.values()].map(emojiView),
@@ -30,6 +30,7 @@ function hello(me, session) {
     users: Object.keys(M.users).map(M.userView),
     channels: M.visibleChannels(me).map(M.channelView),
     dms: [...(M.dmsOf.get(me) || [])],
+    last: Object.fromEntries([...(M.dmsOf.get(me) || []), ...M.visibleChannels(me).map(c => c.name)].map(ch => [ch, M.convo(ch).last])),
     ...rt.presence(),
     rooms: huddles.roomsFor(me),
     prefs: M.prefs[me] || {},
@@ -49,6 +50,7 @@ route('GET', '/api/events', ({ req, res, url, me, session }) => {
   rt.add(client);
   huddles.deviceBack(me, client.deviceId);
   rt.send(client, 'hello', hello(me, session));
+  for (const signal of huddles.ringingFor(me)) rt.send(client, 'call', signal);
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
   res.on('close', () => {
     clearInterval(ping);

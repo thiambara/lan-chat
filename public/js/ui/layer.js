@@ -143,6 +143,22 @@ export function confirmBox({ title, text = '', ok = 'Confirmer', danger = false 
   });
 }
 
+// Saisie d'une ligne (remplace window.prompt) : renvoie le texte, ou null si on annule
+export function promptBox({ title, sub = '', label = title, value = '', placeholder = '', ok = 'Enregistrer', max = 100, type = 'text', multiline = false, required = false }) {
+  return new Promise(resolve => {
+    let out = null;
+    const m = modal({
+      title, sub, body: `<label class="field"><span class="sr">${esc(label)}</span>${multiline ? `<textarea rows="4" maxlength="${max}" placeholder="${esc(placeholder)}">${esc(value)}</textarea>` : `<input type="${type}" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">`}</label>`,
+      foot: `<button type="button" class="btn" data-close>Annuler</button><button type="button" class="btn primary" data-ok>${esc(ok)}</button>`,
+      onClose: () => resolve(out),
+    });
+    const input = m.el.querySelector('input,textarea'), done = () => { if (required && !input.value.trim()) return input.focus(); out = input.value.trim(); m.close(); };
+    m.el.querySelector('[data-ok]').onclick = done;
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } });
+    input.select?.();
+  });
+}
+
 // Bouton en cours d'envoi : garde son libellé, ajoute un indicateur
 export async function busy(btn, fn) {
   if (btn.disabled) return;

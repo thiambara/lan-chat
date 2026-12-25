@@ -1,32 +1,53 @@
 // Mise en forme des messages, façon Slack — sans bibliothèque.
-//   ```bloc de code```  `code`  *gras* ou **gras**  _italique_  ~barré~  > citation
-//   - liste  1. liste numérotée  [texte](https://lien)  liens nus  @mention  #canal
+//   ```bloc de code```  `code`  *gras* ou **gras**  _italique_  ~barré~  ||caché||  > citation  # titre
+//   - liste  1. liste numérotée  - [ ] case à cocher  | tableau |  [texte](https://lien)  liens nus  @mention  #canal  :emoji:
 import { esc, icon } from './dom.js';
 
-// Résolution des @mentions et #canaux, fournie par l'application (noms affichés, canaux existants)
-let resolve = { user: () => null, me: '', channel: () => false };
+// Résolution des @mentions, #canaux et :emoji: de l'équipe, fournie par l'application
+let resolve = { user: () => null, me: '', channel: () => false, emoji: () => null };
 export const setResolver = r => { resolve = r; };
 
-const KEYWORDS = new Set(('abstract and as async await break case catch class const continue def default del do elif else enum export extends false final finally fn for foreach from func function go if impl implements import in instanceof interface is let match module namespace new nil none not null or package private protected public pub return self static struct super switch this throw throws true try type typeof use var void while with yield echo require include select insert update delete where join on group by order limit values into create table drop alter set').split(' '));
-export function highlight(code) {
-  const re = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|--[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)(?=\s*\()|([A-Za-z_$][\w$]*)/g;
-  let out = '', last = 0, m;
-  while ((m = re.exec(code))) {
+// ---------- Coloration du code ----------
+const KEYWORDS = new Set(('abstract and as async await break case catch class const continue def default del do done elif else end enum esac export extends false fi final finally fn for foreach from func function go if impl implements import in instanceof interface is let local match module mut namespace new nil none not null of or package private protected public pub raise return self static struct super switch then this throw throws trait true try type typeof undefined use using var void when where while with yield echo require include').split(' '));
+const SQL = new Set('select insert update delete where join left right inner outer on group by order limit offset values into create table drop alter set and or not null as distinct having union all primary key references index begin commit rollback returning from in is like exists case when then else end'.split(' '));
+const HASH = /^(py|python|sh|bash|zsh|shell|console|rb|ruby|ya?ml|toml|ini|conf|env|docker(file)?|make(file)?|r|perl|pl|php|nginx|elixir|ex)$/i;
+const DASH = /^(sql|psql|mysql|lua|haskell|hs|ada)$/i;
+const PLAIN = /^(text|txt|texte|log|plain|csv)$/i;
+const strings = '"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|`(?:\\\\.|[^`\\\\])*`';
+const cache = new Map();
+function lexer(lang) {
+  if (cache.has(lang)) return cache.get(lang);
+  const com = ['\\/\\*[\\s\\S]*?\\*\\/', '<!--[\\s\\S]*?-->'];
+  if (HASH.test(lang)) com.push('(?<![\\w$&])#[^\\n]*'); else if (DASH.test(lang)) com.push('--[^\\n]*');
+  else if (!/^(css|json|html|xml)$/i.test(lang)) com.push('(?<!:)\\/\\/[^\\n]*');
+  if (/^php$/i.test(lang)) com.push('(?<!:)\\/\\/[^\\n]*');
+  const re = new RegExp(`(${com.join('|')})|(${strings})|(\\b\\d+(?:\\.\\d+)?\\b)|([A-Za-z_$][\\w$]*)(?=\\s*\\()|([A-Za-z_$][\\w$]*)`, 'g');
+  cache.set(lang, re);
+  return re;
+}
+export function highlight(code, lang = '') {
+  if (PLAIN.test(lang)) return esc(code);
+  if (/^(diff|patch)$/i.test(lang)) {
+    return code.split('\n').map(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l) ? `<span class="t-${l[0] === '+' ? 'add' : 'del'}">${esc(l)}</span>` : /^@@/.test(l) ? `<span class="t-fn">${esc(l)}</span>` : esc(l)).join('\n');
+  }
+  const sql = DASH.test(lang);
+  const isKw = w => (sql ? SQL.has(w.toLowerCase()) : KEYWORDS.has(w));
+  let out = '', last = 0;
+  for (const m of code.matchAll(lexer(lang))) {
     out += esc(code.slice(last, m.index));
     const [tok, com, str, num, fn, word] = m;
-    if (com) out += `<span class="t-com">${esc(tok)}</span>`;
-    else if (str) out += `<span class="t-str">${esc(tok)}</span>`;
-    else if (num) out += `<span class="t-num">${tok}</span>`;
-    else if (fn) out += KEYWORDS.has(fn.toLowerCase()) ? `<span class="t-kw">${esc(fn)}</span>` : `<span class="t-fn">${esc(fn)}</span>`;
-    else out += KEYWORDS.has(word.toLowerCase()) ? `<span class="t-kw">${esc(word)}</span>` : esc(word);
-    last = re.lastIndex;
+    const cls = com ? 'com' : str ? 'str' : num ? 'num' : fn ? (isKw(fn) ? 'kw' : 'fn') : isKw(word) ? 'kw' : '';
+    out += cls ? `<span class="t-${cls}">${esc(tok)}</span>` : esc(tok);
+    last = m.index + tok.length;
   }
   return out + esc(code.slice(last));
 }
 
-export function renderText(text) {
+// opts.tasks : les cases à cocher sont cliquables (notes partagées)
+export function renderText(text, opts = {}) {
   const parts = String(text || '').split(/```/);
   let html = '';
+  const st = { task: 0, ...opts };
   parts.forEach((part, i) => {
     if (i % 2 === 1 && i < parts.length - 1) {
       const nl = part.indexOf('\n');
@@ -34,77 +55,130 @@ export function renderText(text) {
       let code = part;
       if (/^[\w+#.-]{1,20}$/.test(lang)) code = part.slice(nl + 1); else lang = '';
       code = code.replace(/^\n/, '').replace(/\n$/, '');
-      html += `<div class="codeblock"><div class="cb-bar"><span translate="no">${esc(lang || 'code')}</span><button class="cb-copy" type="button" data-act="copy-code">${icon('copy')}<span>Copier</span></button></div><pre><code translate="no">${highlight(code)}</code></pre></div>`;
+      const long = code.split('\n').length > 24;
+      html += `<div class="codeblock${long ? ' long' : ''}"><div class="cb-bar"><span translate="no">${esc(lang || 'code')}</span><button class="cb-copy" type="button" data-act="copy-code">${icon('copy')}<span>Copier</span></button></div><pre><code translate="no">${highlight(code, lang)}</code></pre>${long ? '<button type="button" class="cb-more" data-act="expand-code">Tout afficher</button>' : ''}</div>`;
     } else {
       const raw = i % 2 === 1 ? '```' + part : part; // bloc non fermé : texte brut
-      html += renderBlocks(raw.replace(/^\n+|\n+$/g, ''));
+      html += renderBlocks(raw.replace(/^\n+|\n+$/g, ''), st);
     }
   });
   return html;
 }
 
-// Paragraphes, citations et listes
-function renderBlocks(t) {
+// Paragraphes, titres, citations, listes et tableaux
+function renderBlocks(t, st) {
   if (!t) return '';
   const groups = [];
   for (const line of t.split('\n')) {
-    let kind = 'p', content = line;
+    let kind = 'p', content = line, m;
     if (/^>\s?/.test(line)) { kind = 'quote'; content = line.replace(/^>\s?/, ''); }
-    else if (/^\s*[-*•]\s+/.test(line)) { kind = 'ul'; content = line.replace(/^\s*[-*•]\s+/, ''); }
-    else if (/^\s*\d+[.)]\s+/.test(line)) { kind = 'ol'; content = line.replace(/^\s*\d+[.)]\s+/, ''); }
-    const last = groups[groups.length - 1];
+    else if ((m = line.match(/^(#{1,3})\s+(\S.*)$/))) { groups.push({ kind: 'h', level: m[1].length, lines: [m[2]] }); continue; }
+    else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { groups.push({ kind: 'hr', lines: [] }); continue; }
+    else if ((m = line.match(/^(\s*)[-*•]\s+(.*)$/))) { kind = 'ul'; content = { depth: Math.min(3, m[1].length >> 1), text: m[2] }; }
+    else if ((m = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/))) { kind = 'ol'; content = { depth: Math.min(3, m[1].length >> 1), n: Number(m[2]), text: m[3] }; }
+    else if (/^\s*\|.*\|\s*$/.test(line)) kind = 'table';
+    const last = groups.at(-1);
     if (last && last.kind === kind) last.lines.push(content); else groups.push({ kind, lines: [content] });
   }
   return groups.map(g => {
+    if (g.kind === 'hr') return '<hr>';
+    if (g.kind === 'h') return `<p class="h${g.level}">${inline(g.lines[0])}</p>`;
     if (g.kind === 'quote') return `<blockquote>${inline(g.lines.join('\n'))}</blockquote>`;
-    if (g.kind === 'ul' || g.kind === 'ol') return `<${g.kind}>${g.lines.map(l => `<li>${inline(l)}</li>`).join('')}</${g.kind}>`;
+    if (g.kind === 'ul' || g.kind === 'ol') return `<${g.kind}${g.kind === 'ol' && g.lines[0].n > 1 ? ` start="${g.lines[0].n}"` : ''}>${g.lines.map(l => listItem(l, st)).join('')}</${g.kind}>`;
+    if (g.kind === 'table') {
+      const rows = g.lines.map(l => l.trim().slice(1, -1).split('|').map(c => c.trim()));
+      if (rows.length > 1 && rows[1].every(c => /^:?-{2,}:?$/.test(c))) {
+        return `<div class="tbl"><table><thead><tr>${rows[0].map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(2).map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      }
+    }
     return `<p>${inline(g.lines.join('\n'))}</p>`;
   }).join('');
 }
+function listItem({ depth, text }, st) {
+  const task = text.match(/^\[([ xX])\]\s+(.*)$/);
+  const pad = depth ? ` style="margin-left:${depth * 20}px"` : '';
+  if (!task) return `<li${pad}>${inline(text)}</li>`;
+  const done = task[1] !== ' ';
+  const box = st.tasks ? `<button type="button" class="tk" data-task="${st.task++}" role="checkbox" aria-checked="${done}">${icon('check')}</button>` : `<span class="tk" aria-label="${done ? 'fait' : 'à faire'}">${icon('check')}</span>`;
+  return `<li class="task${done ? ' done' : ''}"${pad}>${box}<span>${inline(task[2])}</span></li>`;
+}
 
-const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
+const URL_RE = /https?:\/\/[^\s<>"`]+/g;
+// Une ponctuation finale ne fait pas partie du lien ; une parenthèse fermante, seulement si elle y est ouverte
+function trimUrl(u) {
+  for (;;) {
+    const c = u.at(-1);
+    if (/[.,;:!?'»”*_~|\]}]/.test(c) || (c === ')' && u.split('(').length <= u.split(')').length - 1)) u = u.slice(0, -1);
+    else return u;
+  }
+}
+const link = (href, label) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
 function inline(t) {
   return t.split(/(`[^`\n]+`)/).map((seg, i) => {
     if (i % 2 === 1) return `<code class="inline" translate="no">${esc(seg.slice(1, -1))}</code>`;
-    // Liens [texte](url) mis de côté avant l'échappement, pour ne pas être réinterprétés
-    const links = [];
-    seg = seg.replace(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g, (_, label, href) => `\u0000${links.push({ label, href }) - 1}\u0000`);
-    let s = esc(seg)
+    // Les liens sont mis de côté avant l'échappement, pour ne pas être réinterprétés (une adresse contient souvent des _ ou des *)
+    const kept = [];
+    const keep = html => `\u0000${kept.push(html) - 1}\u0000`;
+    seg = seg.replace(/\u0000/g, '')
+      .replace(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g, (_, label, href) => keep(link(href, label)))
+      .replace(URL_RE, u => { const clean = trimUrl(u); return keep(link(clean, clean.length > 90 ? clean.slice(0, 87) + '…' : clean)) + u.slice(clean.length); });
+    return esc(seg)
+      .replace(/\|\|([^\n]+?)\|\|/g, '<span class="spoiler" role="button" tabindex="0" data-act="spoiler" aria-label="Texte caché : cliquer pour afficher">$1</span>')
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?;:)])/g, '$1<b>$2</b>')
       .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?;:)])/g, '$1<i>$2</i>')
       .replace(/(^|[\s(])~([^~\n]+)~(?=$|[\s.,!?;:)])/g, '$1<s>$2</s>')
-      .replace(URL_RE, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
-      .replace(/(^|[\s(])@([\w.\-À-ÿ]+)/g, (m, sp, n) => {
+      .replace(/(^|[\s(>])@([\w.\-À-ÿ]+)/g, (m, sp, n) => {
         if (['tous', 'here', 'channel'].includes(n.toLowerCase())) return `${sp}<span class="mention all">@${n}</span>`;
-        const label = resolve.user(n);
+        // « @awa. » en fin de phrase : le point n'est pas dans le pseudo
+        let tail = '';
+        while (n && !resolve.user(n) && /[.\-]$/.test(n)) { tail = n.at(-1) + tail; n = n.slice(0, -1); }
+        const label = n && resolve.user(n);
         if (!label) return m;
-        return `${sp}<span class="mention${n === resolve.me ? ' me' : ''}" data-user="${esc(n)}" role="button" tabindex="0">@${esc(label)}</span>`;
+        return `${sp}<span class="mention${n === resolve.me ? ' me' : ''}" data-user="${esc(n)}" role="button" tabindex="0">@${esc(label)}</span>${tail}`;
       })
-      .replace(/(^|[\s(])#([a-z0-9][a-z0-9\-_]{0,39})(?![\w-])/g, (m, sp, n) => resolve.channel(n)
-        ? `${sp}<a class="chan-link" href="#/c/${n}">#${n}</a>` : m);
-    s = s.replace(/\u0000(\d+)\u0000/g, (_, k) => {
-      const l = links[k];
-      return `<a href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`;
-    });
-    return s;
+      .replace(/(^|[\s(>])#([a-z0-9][a-z0-9\-_]{0,39})(?![\w-])/g, (m, sp, n) => resolve.channel(n)
+        ? `${sp}<a class="chan-link" href="#/c/${n}">#${n}</a>` : m)
+      .replace(/:([a-z0-9_+-]{2,32}):/g, (m, n) => emojiImg(n) || m)
+      .replace(/\u0000(\d+)\u0000/g, (_, k) => kept[k]);
   }).join('');
 }
+export function emojiImg(name) {
+  const url = resolve.emoji(name);
+  return url ? `<img class="emoji" src="${esc(url)}" alt=":${esc(name)}:" title=":${esc(name)}:" loading="lazy">` : '';
+}
+// Emoji d'une réaction : caractère, ou emoji de l'équipe « :nom: »
+export const emojiHtml = e => (/^:.+:$/.test(e) ? emojiImg(e.slice(1, -1)) || esc(e) : esc(e));
 
 export const isEmojiOnly = t => {
   const s = (t || '').trim();
-  return s.length > 0 && s.length <= 24 && !/[0-9#*]/.test(s) &&
-    /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Emoji_Component}|‍|️|\s)+$/u.test(s);
+  if (!s || s.length > 120) return false;
+  const left = s.replace(/:([a-z0-9_+-]{2,32}):/g, (m, n) => (resolve.emoji(n) ? '' : m)).trim();
+  if (!left) return s.split(':').length < 12;
+  return s.length <= 24 && !/[0-9#*]/.test(left) &&
+    /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u.test(left);
 };
 // Texte brut d'un message, pour les aperçus (notifications, liste des fils, recherche)
-export const plainPreview = (t, n = 140) => String(t || '').replace(/```[\s\S]*?```/g, '[code]').replace(/[*_~`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+export const plainPreview = (t, n = 140) => String(t || '').replace(/```[\s\S]*?```/g, '[code]').replace(/\|\|[^\n]+?\|\|/g, '▒▒▒')
+  .replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1').replace(/^\s*[-*•]\s+\[[ xX]\]\s+/gm, '☐ ').replace(/[*_~`>]/g, '')
+  .replace(/@([\w.\-À-ÿ]+)/g, (m, u) => (resolve.user(u) ? '@' + resolve.user(u) : m)).replace(/\s+/g, ' ').trim().slice(0, n);
 // Personnes mentionnées dans un texte (envoyées au serveur pour les notifications)
 export function extractMentions(text, known) {
   const out = new Set();
   const plain = String(text || '').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '');
-  for (const [, n] of plain.matchAll(/(?:^|[\s(])@([\w.\-À-ÿ]+)/g)) {
-    if (['tous', 'here', 'channel'].includes(n.toLowerCase())) out.add('here');
-    else if (known(n)) out.add(n);
+  for (let [, n] of plain.matchAll(/(?:^|[\s(])@([\w.\-À-ÿ]+)/g)) {
+    if (['tous', 'here', 'channel'].includes(n.toLowerCase())) { out.add('here'); continue; }
+    while (n && !known(n) && /[.\-]$/.test(n)) n = n.slice(0, -1);
+    if (n && known(n)) out.add(n);
   }
   return [...out];
+}
+// Coche ou décoche la n-ième case d'un texte
+export function toggleTask(text, index) {
+  let i = -1, fence = false;
+  return text.split('\n').map(line => {
+    if (/^\s*```/.test(line)) fence = !fence;
+    if (fence || !/^\s*[-*•]\s+\[[ xX]\]\s+/.test(line) || ++i !== index) return line;
+    return line.replace(/\[([ xX])\]/, (_, c) => (c === ' ' ? '[x]' : '[ ]'));
+  }).join('\n');
 }

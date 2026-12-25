@@ -24,6 +24,10 @@ route('GET', '/api/ice', ({ me }) => {
 // Signalisation : relaie un message d'appel (sonnerie, offre/réponse chiffrées, raccrocher…) à tous les onglets
 // du destinataire. Réponse et refus sont aussi copiés aux autres onglets de l'appelé, pour qu'ils arrêtent de sonner.
 const videoOf = b => (!b.on ? null : b.video === 'camera' ? 'camera' : 'screen'); // ce que montre la vidéo en cours
+// Offre gardée le temps de la sonnerie : celui qui ouvre l'application depuis la notification la reçoit en arrivant
+const ringing = new Map(); // callId -> { signal, timer }
+const forget = callId => { clearTimeout(ringing.get(callId)?.timer); ringing.delete(callId); };
+const ringingFor = user => [...ringing.values()].filter(r => r.signal.to === user).map(r => r.signal);
 const KINDS = ['offer', 'answer', 'decline', 'cancel', 'hangup', 'busy', 'screen'];
 route('POST', '/api/call', async ({ me, body }) => {
   const b = await body();
@@ -34,6 +38,8 @@ route('POST', '/api/call', async ({ me, body }) => {
   for (const c of rt.clients) {
     if (c.user === to || (c.user === me && (kind === 'answer' || kind === 'decline'))) rt.send(c, 'call', signal);
   }
+  if (kind === 'offer') { forget(callId); ringing.set(callId, { signal, timer: setTimeout(() => ringing.delete(callId), 45e3).unref() }); }
+  else if (kind !== 'screen' && [me, to].every(u => [ringing.get(callId)?.signal.from, ringing.get(callId)?.signal.to].includes(u))) forget(callId);
   // Personne devant l'écran : son téléphone sonne (notification push, valable le temps de la sonnerie)
   let pushed = false;
   if (kind === 'offer' && !rt.isActive(to) && !M.isQuiet(to)) {
@@ -114,4 +120,4 @@ route('POST', '/api/huddle/:action', async ({ me, params, body }) => {
   return { ok: true };
 });
 
-module.exports = { roomsFor, dropDevice, deviceBack };
+module.exports = { roomsFor, ringingFor, dropDevice, deviceBack };
