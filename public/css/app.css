@@ -658,10 +658,11 @@ code.inline { font: .9em/1.4 var(--mono); padding: 1px 5px; border-radius: 5px; 
 .c-tools { display: flex; align-items: center; gap: 1px; padding: 3px 7px 7px; }
 .c-tools .icon-btn, .c-fmt .icon-btn { width: 32px; height: 32px; }
 .c-tools .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
-.c-bc { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); margin-right: 8px; cursor: pointer; }
-.c-bc span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-tools:has(.c-bc:not([hidden])) { flex-wrap: wrap; }
+.c-bc { order: -1; flex: 1 0 100%; display: flex; align-items: center; gap: 7px; padding: 1px 7px 5px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.c-bc span {  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-bc input { accent-color: var(--accent); }
-.c-send { display: flex; align-items: stretch; height: 32px; border-radius: 9px; overflow: hidden; background: var(--bg-2); }
+.c-send { flex: none; display: flex; align-items: stretch; height: 32px; border-radius: 9px; overflow: hidden; background: var(--bg-2); }
 .c-send button { display: grid; place-items: center; color: var(--faint); transition: background-color .12s, color .12s; }
 .c-send .c-go { width: 38px; }
 .c-send .c-later { width: 24px; }
@@ -1223,8 +1224,7 @@ pre.v-doc { font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: 
   .intro { padding: 14px 14px 12px; }
   .composer-host { padding: 0 10px 2px; }
   .c-tools .icon-btn { width: 40px; height: 38px; }
-  .c-tools:has(.c-bc:not([hidden])) { flex-wrap: wrap; }
-  .c-bc { order: -1; flex: 1 0 100%; padding: 2px 8px 6px; } .c-bc span { max-width: none; } .c-bc input { width: 18px; height: 18px; }
+  .c-bc { padding: 2px 8px 6px; } .c-bc input { width: 18px; height: 18px; }
   .mi small.key { display: none; }
   .c-send { height: 38px; } .c-send .c-go { width: 46px; } .c-send .c-later { width: 30px; }
   .c-under { height: 20px; }

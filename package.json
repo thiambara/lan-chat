@@ -1,6 +1,6 @@
 {
   "name": "lan-chat",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Chat façon Slack pour le bureau, chiffré de bout en bout",
   "main": "server.js",
   "scripts": {
