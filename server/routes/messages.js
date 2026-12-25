@@ -1,14 +1,14 @@
 // Messages : historique, fils, envoi (chiffré), modification, suppression, réactions, épingles,
-// « Plus tard » (enregistrés + rappels) et envois programmés.
+// activité, « Plus tard » (enregistrés + rappels), envois programmés et messages éphémères.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const M = require('../model');
 const rt = require('../realtime');
-const { route, fail, validEnc } = require('../http');
-const { PAGE_SIZE, UPLOAD_DIR } = require('../config');
+const push = require('../push');
+const { route, fail, validEnc, cleanEnc, str, strings } = require('../http');
+const { PAGE_SIZE, UPLOAD_DIR, MAX_FILES, EMOJI_NAME_RE } = require('../config');
 
-const inList = m => !m.parent || m.broadcast; // visible dans le canal (racine, ou réponse « aussi envoyée dans le canal »)
 const msgOr404 = (me, id) => {
   const m = M.byId.get(Number(id));
   if (!m || !M.canSee(me, m.channel)) fail(404, 'Message introuvable');
@@ -38,23 +38,56 @@ async function checkPost(me, channel) {
 }
 
 // Publie un nouveau message (et la mise à jour du résumé de fil de son parent).
-async function publish(msg) {
+// `also` : écritures à faire dans la même transaction (ex. retirer l'envoi programmé d'où vient ce message).
+async function publish(msg, { cid, also = [] } = {}) {
   // Le dernier identifiant attribué est mémorisé : un message supprimé ne voit jamais son id réutilisé.
-  await M.db.batch([M.db.S.insertMessage(msg), M.db.S.setConfig('lastId', msg.id)]);
+  await M.db.batch([M.db.S.insertMessage(msg), M.db.S.setConfig('lastId', msg.id), ...also]);
   M.addToIndex(msg);
   // Écrire dans une conversation la marque comme lue pour son auteur
   M.setRead(msg.user, msg.parent ? 't:' + msg.parent : msg.channel, msg.id).catch(() => {});
   if (msg.parent && msg.broadcast) M.setRead(msg.user, msg.channel, msg.id).catch(() => {});
-  const payload = msg.parent ? { ...msg, participants: M.participants(msg.parent) } : msg;
-  rt.broadcast('message', payload, msg.channel);
+  const participants = msg.parent ? M.participants(msg.parent) : null;
+  // `cid` : identifiant choisi par le navigateur, pour qu'il reconnaisse le message qu'il affiche déjà
+  rt.broadcast('message', { ...msg, ...(participants ? { participants } : {}), ...(cid ? { cid } : {}) }, msg.channel);
   if (msg.parent && M.byId.has(msg.parent)) rt.broadcast('update', M.out(M.byId.get(msg.parent)), msg.channel);
+  pushMessage(msg, participants);
+}
+// Notifications push pour ceux qui ne sont devant aucun écran. Mêmes règles que dans l'application (ui/notify.js) :
+// ce qui les concerne directement, ou tout selon leur réglage ; rien pendant une pause ou des heures calmes.
+function pushMessage(msg, participants) {
+  const c = M.channel(msg.channel);
+  for (const user of M.audience(msg.channel)) {
+    if (user === msg.user || rt.isActive(user) || !push.canPush(user)) continue;
+    const inThread = !!participants?.includes(user);
+    if (msg.parent && !msg.broadcast && !inThread && !(msg.mentions || []).includes(user)) continue;
+    const direct = M.mentions(msg, user) || inThread;
+    const level = M.users[user].profile?.notify?.level || 'mentions';
+    if (level === 'none' || (level === 'mentions' && !direct) || (M.prefOf(user, msg.channel).muted && !(msg.mentions || []).includes(user)) || M.isQuiet(user)) continue;
+    const data = {
+      t: 'message', id: msg.id, ch: msg.channel, parent: msg.parent && !msg.broadcast ? msg.parent : null, from: msg.user,
+      name: M.users[msg.user].profile?.displayName || msg.user, kind: M.isDm(msg.channel) ? 'dm' : c.kind, title: c?.title || '',
+      preview: M.users[user].profile?.notify?.preview !== false,
+    };
+    // De quoi déchiffrer l'aperçu sur l'appareil, si ça tient dans un paquet push (4 Ko)
+    const rich = { ...data, enc: msg.enc, ...(c ? { key: M.chanKeys[c.name]?.[user] } : { pub: M.users[msg.user].pub }) };
+    push.notify(user, data.preview && JSON.stringify(rich).length < 3800 ? rich : data, { urgency: direct ? 'high' : 'normal' });
+  }
 }
 function newMessage(me, b) {
-  const msg = { id: M.nextId++, channel: b.channel, user: me, enc: { iv: b.enc.iv, ct: b.enc.ct }, ts: Date.now() };
+  const msg = { id: M.nextId++, channel: b.channel, user: me, enc: cleanEnc(b.enc), ts: Date.now() };
   const mentions = M.cleanMentions(b.mentions);
   if (mentions.length) msg.mentions = mentions;
   if (b.parent) { msg.parent = Number(b.parent); if (b.broadcast) msg.broadcast = true; }
   return msg;
+}
+// Retire des messages partout (base, mémoire, fichiers, « Plus tard »)
+async function removeMessages(list) {
+  await M.db.batch(list.flatMap(m => [M.db.S.deleteMessage(m.id), M.db.S.deleteSavedFor(m.id)]));
+  for (const m of list) {
+    M.removeFromIndex(m);
+    for (const s of Object.values(M.saved)) s.delete(m.id);
+    for (const f of M.filesOf(m)) fs.rm(path.join(UPLOAD_DIR, f.id), { force: true }, () => {});
+  }
 }
 
 // ---------- Lecture ----------
@@ -62,21 +95,60 @@ function newMessage(me, b) {
 route('GET', '/api/messages', ({ me, url }) => {
   const channel = url.searchParams.get('channel') || '';
   if (!M.canSee(me, channel)) fail(403, 'Accès refusé');
-  const list = M.messages.filter(m => m.channel === channel && inList(m));
+  const { list } = M.convo(channel);
   const around = Number(url.searchParams.get('around'));
   if (around) {
-    let i = list.findIndex(m => m.id >= around);
-    if (i < 0) i = list.length - 1;
+    const i = Math.min(M.lowerBound(list, around), list.length - 1);
     const start = Math.max(0, i - PAGE_SIZE / 2), end = Math.min(list.length, i + PAGE_SIZE / 2);
     return { messages: list.slice(start, end).map(M.out), hasMore: start > 0, hasNewer: end < list.length };
   }
   const before = Number(url.searchParams.get('before')) || Infinity;
-  const older = list.filter(m => m.id < before);
-  return { messages: older.slice(-PAGE_SIZE).map(M.out), hasMore: older.length > PAGE_SIZE, hasNewer: false };
+  const end = before === Infinity ? list.length : M.lowerBound(list, before);
+  const start = Math.max(0, end - PAGE_SIZE);
+  return { messages: list.slice(start, end).map(M.out), hasMore: start > 0, hasNewer: false };
 });
 
-// Tous les messages visibles (récents) : la recherche se fait dans le navigateur, après déchiffrement
-route('GET', '/api/all', ({ me }) => ({ messages: M.messages.filter(m => M.canSee(me, m.channel)).slice(-5000).map(M.out) }));
+// Parcourt l'historique visible par un compte, du plus récent au plus ancien ; `fn` renvoie false pour arrêter
+function walkBack(me, before, fn) {
+  const sees = new Map();
+  const canSee = ch => { let v = sees.get(ch); if (v === undefined) sees.set(ch, v = M.canSee(me, ch)); return v; };
+  let i = before ? M.lowerBound(M.messages, before) : M.messages.length;
+  while (--i >= 0) if (canSee(M.messages[i].channel) && fn(M.messages[i]) === false) return true;
+  return false;
+}
+// Tous les messages visibles, par tranches (?before=id&limit=n) : la recherche se fait dans le navigateur, après déchiffrement
+route('GET', '/api/all', ({ me, url }) => {
+  const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit')) || 5000));
+  const out = [];
+  const hasMore = walkBack(me, Number(url.searchParams.get('before')) || 0, m => { if (out.length >= limit) return false; out.push(M.out(m)); });
+  return { messages: out.reverse(), hasMore };
+});
+
+// Ce qui concerne la personne : mentions, réponses dans ses fils, réactions à ses messages. Le serveur sait le trouver
+// sans lire les messages (auteurs, mentions et réactions ne sont pas chiffrés) : rien d'inutile n'est téléchargé.
+route('GET', '/api/activity', ({ me }) => {
+  const items = [];
+  let seen = 0;
+  walkBack(me, 0, m => {
+    if (items.length >= 120 || ++seen > 30000) return false;
+    if (m.user === me) { if (Object.values(m.reactions || {}).some(u => u.some(x => x !== me))) items.push({ kind: 'reaction', message: M.out(m) }); return; }
+    if (!M.isMember(me, m.channel)) return;
+    if (!M.isDm(m.channel) && ((m.mentions || []).includes(me) || (m.mentions || []).includes('here'))) items.push({ kind: 'mention', message: M.out(m) });
+    else if (m.parent && M.byId.has(m.parent) && (M.byId.get(m.parent).user === me || (M.replies.get(m.parent) || []).some(x => x.user === me && x.id < m.id))) items.push({ kind: 'reply', message: m });
+  });
+  return { items };
+});
+
+// Non-lus, conversation par conversation (les 30 plus récents de chacune)
+route('GET', '/api/unreads', ({ me }) => {
+  const { unread } = M.unreadFor(me);
+  const convos = Object.entries(unread).map(([channel, u]) => {
+    const { list } = M.convo(channel);
+    const news = list.slice(M.lowerBound(list, M.readOf(me, channel) + 1)).filter(m => m.user !== me);
+    return { channel, ...u, messages: news.slice(-30).map(M.out), last: news.at(-1)?.id || 0 };
+  });
+  return { convos: convos.sort((a, b) => b.last - a.last) };
+});
 
 route('GET', '/api/thread/:id', ({ me, params }) => {
   const parent = msgOr404(me, params.id);
@@ -86,54 +158,70 @@ route('GET', '/api/thread/:id', ({ me, params }) => {
 
 // Fils auxquels on participe, du plus récent au plus ancien
 route('GET', '/api/threads', ({ me }) => {
-  const list = [];
-  for (const [pid, r] of M.replies) {
-    const parent = M.byId.get(pid);
-    if (!parent || !M.canSee(me, parent.channel) || !M.participants(pid).includes(me)) continue;
-    list.push({ parent: M.out(parent), latest: r.slice(-3) });
-  }
-  list.sort((a, b) => b.parent.thread.lastTs - a.parent.thread.lastTs);
-  return { threads: list.slice(0, 40) };
+  const list = M.threadsFor(me).sort((a, b) => b.list.at(-1).id - a.list.at(-1).id).slice(0, 40);
+  return { threads: list.map(({ parent, list: replies }) => ({ parent: M.out(parent), latest: replies.slice(-3) })) };
 });
 
 route('GET', '/api/pins', ({ me, url }) => {
   const channel = url.searchParams.get('channel') || '';
   if (!M.canSee(me, channel)) fail(403, 'Accès refusé');
-  return { messages: M.messages.filter(m => m.channel === channel && m.pinned).map(M.out).reverse() };
+  return { messages: [...M.convo(channel).pins].sort((a, b) => b - a).map(id => M.out(M.byId.get(id))) };
 });
 route('GET', '/api/files', ({ me, url }) => {
   const channel = url.searchParams.get('channel') || '';
   if (!M.canSee(me, channel)) fail(403, 'Accès refusé');
-  return { messages: M.messages.filter(m => m.channel === channel && m.file).slice(-300).reverse() };
+  return { messages: M.convo(channel).files.slice(-300).reverse() };
 });
 
 // ---------- Écriture ----------
-// Nouveau message chiffré (ou réponse dans un fil avec `parent`, ou fichier avec `fileId`)
+// Nouveau message chiffré (ou réponse dans un fil avec `parent`), avec ses fichiers éventuels (`fileId`, ou `fileIds`).
+// `cid` rend l'envoi répétable sans risque : après une coupure, renvoyer le même message ne le publie pas deux fois.
+const recent = new Map(); // "pseudo|cid" -> message (ou promesse en cours)
 route('POST', '/api/messages', async ({ me, body, ctx }) => {
   const b = await body();
-  b.channel = String(b.channel || '');
-  if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé');
-  await checkPost(me, b.channel);
-  if (!validParent(b.parent, b.channel)) fail(400, 'Fil introuvable');
-  let file = null;
-  if (b.fileId) {
-    const f = M.pendingFiles.get(b.fileId);
-    if (!f || f.user !== me) fail(400, 'Fichier introuvable');
-    file = { id: b.fileId, size: f.size };
+  const cid = /^[\w-]{8,40}$/.test(b.cid || '') ? b.cid : null;
+  const key = cid && `${me}|${cid}`;
+  if (key && recent.has(key)) return recent.get(key);
+  const sending = createMessage(me, b, cid);
+  if (key) {
+    recent.set(key, sending);
+    sending.catch(() => recent.delete(key));
+    setTimeout(() => recent.delete(key), 600e3).unref();
   }
-  const msg = newMessage(me, b);
-  if (file) { M.pendingFiles.delete(b.fileId); msg.file = file; }
-  await publish(msg);
+  const msg = await sending;
   ctx.status = 201;
   return msg;
 });
+async function createMessage(me, b, cid) {
+  b.channel = str(b.channel, 80);
+  if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé');
+  await checkPost(me, b.channel);
+  if (!validParent(b.parent, b.channel)) fail(400, 'Fil introuvable');
+  const ids = [...new Set(b.fileId ? [String(b.fileId)] : strings(b.fileIds))];
+  if (ids.length > MAX_FILES) fail(400, `${MAX_FILES} fichiers au maximum par message`);
+  const files = ids.map(id => {
+    const f = M.pendingFiles.get(id);
+    if (!f || f.user !== me || !f.size || f.claimed) fail(400, 'Fichier introuvable');
+    return { id, size: f.size };
+  });
+  const msg = newMessage(me, b);
+  if (files.length) msg.file = files[0];
+  if (files.length > 1) msg.files = files.slice(1);
+  // Réservés le temps de l'écriture, rendus si elle échoue : on peut réessayer sans renvoyer les fichiers
+  ids.forEach(id => { M.pendingFiles.get(id).claimed = true; });
+  try { await publish(msg, { cid }); }
+  catch (err) { ids.forEach(id => { const f = M.pendingFiles.get(id); if (f) f.claimed = false; }); throw err; }
+  ids.forEach(id => M.pendingFiles.delete(id));
+  return msg;
+}
 
 route('PATCH', '/api/messages/:id', async ({ me, params, body }) => {
   const msg = msgOr404(me, params.id);
   const b = await body();
   if (msg.user !== me) fail(403, 'Ce n\'est pas ton message');
   if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé');
-  msg.enc = { iv: b.enc.iv, ct: b.enc.ct };
+  if (M.channel(msg.channel)?.archived) fail(400, 'Ce canal est archivé : il est en lecture seule');
+  msg.enc = cleanEnc(b.enc);
   delete msg.text; // un ancien message en clair devient chiffré une fois modifié
   if ('mentions' in b) { const list = M.cleanMentions(b.mentions); if (list.length) msg.mentions = list; else delete msg.mentions; }
   msg.edited = Date.now();
@@ -147,22 +235,25 @@ route('DELETE', '/api/messages/:id', async ({ me, params }) => {
   const msg = msgOr404(me, params.id);
   if (msg.user !== me && !M.isAdmin(me)) fail(403, 'Ce n\'est pas ton message');
   const doomed = [...(M.replies.get(msg.id) || []), msg];
-  await M.db.batch(doomed.flatMap(m => [M.db.S.deleteMessage(m.id), M.db.S.deleteSavedFor(m.id)]));
-  for (const m of doomed) {
-    M.removeFromIndex(m);
-    for (const s of Object.values(M.saved)) s.delete(m.id);
-    if (m.file) fs.rm(path.join(UPLOAD_DIR, m.file.id), () => {});
-    rt.broadcast('delete', { id: m.id, channel: m.channel, parent: m.parent || null }, m.channel);
-  }
+  await removeMessages(doomed);
+  for (const m of doomed) rt.broadcast('delete', { id: m.id, channel: m.channel, parent: m.parent || null }, m.channel);
   if (msg.parent && M.byId.has(msg.parent)) rt.broadcast('update', M.out(M.byId.get(msg.parent)), msg.channel);
   return { ok: true };
 });
 
+// Réaction : un emoji, ou un emoji de l'équipe (« :nom: »)
+const validEmoji = e => (/^:.+:$/.test(e) ? EMOJI_NAME_RE.test(e.slice(1, -1)) && M.emojis.has(e.slice(1, -1))
+  : e.length <= 32 && /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u.test(e) && !/^[\d#*]+$/.test(e));
 route('POST', '/api/messages/:id/react', async ({ me, params, body }) => {
   const msg = msgOr404(me, params.id);
-  const emoji = String((await body()).emoji || '').slice(0, 16);
-  if (!emoji) fail(400, 'Réaction invalide');
-  M.toggleReaction(msg, emoji, me);
+  const b = await body();
+  const emoji = typeof b.emoji === 'string' ? b.emoji : '';
+  const mine = !!msg.reactions?.[emoji]?.includes(me);
+  if (!mine && !validEmoji(emoji)) fail(400, 'Réaction invalide');
+  if (!mine && !msg.reactions?.[emoji] && Object.keys(msg.reactions || {}).length >= 40) fail(400, 'Trop de réactions différentes sur ce message');
+  // `only` : retire mes autres votes parmi ces choix (sondage à réponse unique)
+  for (const other of strings(b.only)) if (other !== emoji && msg.reactions?.[other]?.includes(me)) M.toggleReaction(msg, other, me, false);
+  M.toggleReaction(msg, emoji, me, typeof b.on === 'boolean' ? b.on : undefined);
   await M.db.write(M.db.S.updateMessage(msg));
   rt.broadcast('update', M.out(msg), msg.channel);
   return M.out(msg);
@@ -171,7 +262,8 @@ route('POST', '/api/messages/:id/react', async ({ me, params, body }) => {
 route('POST', '/api/messages/:id/pin', async ({ me, params, body }) => {
   const msg = msgOr404(me, params.id);
   const on = !!(await body()).on;
-  if (on) msg.pinned = { by: me, ts: Date.now() }; else delete msg.pinned;
+  if (!M.isMember(me, msg.channel)) fail(403, 'Rejoins le canal pour épingler');
+  M.setPinned(msg, on ? me : null);
   await M.db.write(M.db.S.updateMessage(msg));
   rt.broadcast('update', M.out(msg), msg.channel);
   return M.out(msg);
@@ -202,7 +294,8 @@ route('GET', '/api/saved', ({ me }) => ({
 
 // ---------- Envois programmés ----------
 // Le message est chiffré dès maintenant par le navigateur ; le serveur le garde et le publie à l'heure dite.
-const scheduledView = s => ({ id: s.id, channel: s.channel, parent: s.parent, enc: s.enc, at: s.at, created: s.created });
+const scheduledView = s => ({ id: s.id, channel: s.channel, parent: s.parent, enc: s.enc, at: s.at, created: s.created, error: s.error || null });
+const scheduledCount = user => [...M.scheduled.values()].filter(x => x.user === user).length;
 const scheduledOr404 = (me, id) => {
   const s = M.scheduled.get(id);
   if (!s || s.user !== me) fail(404, 'Envoi programmé introuvable');
@@ -214,24 +307,25 @@ route('GET', '/api/scheduled', ({ me }) => ({
 }));
 route('POST', '/api/scheduled', async ({ me, body, ctx }) => {
   const b = await body();
-  const channel = String(b.channel || '');
+  const channel = str(b.channel, 80);
   if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé');
   if (!M.validConvo(channel) || !M.canSee(me, channel)) fail(400, 'Conversation inconnue');
+  if (scheduledCount(me) >= 200) fail(400, '200 envois programmés au maximum');
   if (!validParent(b.parent, channel)) fail(400, 'Fil introuvable');
   validAt(Number(b.at));
-  const s = { id: crypto.randomUUID(), user: me, channel, parent: b.parent ? Number(b.parent) : null, enc: b.enc, mentions: M.cleanMentions(b.mentions), at: Number(b.at), created: Date.now() };
+  const s = { id: crypto.randomUUID(), user: me, channel, parent: b.parent ? Number(b.parent) : null, enc: cleanEnc(b.enc), mentions: M.cleanMentions(b.mentions), at: Number(b.at), created: Date.now() };
   M.scheduled.set(s.id, s);
   await M.db.write(M.db.S.saveScheduled(s));
-  rt.toUser(me, 'scheduled', { count: [...M.scheduled.values()].filter(x => x.user === me).length });
+  rt.toUser(me, 'scheduled', { count: scheduledCount(me) });
   ctx.status = 201;
   return scheduledView(s);
 });
 route('PATCH', '/api/scheduled/:id', async ({ me, params, body }) => {
   const s = scheduledOr404(me, params.id);
   const b = await body();
-  if ('enc' in b) { if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé'); s.enc = b.enc; }
+  if ('enc' in b) { if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé'); s.enc = cleanEnc(b.enc); }
   if ('mentions' in b) s.mentions = M.cleanMentions(b.mentions);
-  if ('at' in b) { validAt(Number(b.at)); s.at = Number(b.at); }
+  if ('at' in b) { validAt(Number(b.at)); s.at = Number(b.at); s.error = null; }
   await M.db.write(M.db.S.saveScheduled(s));
   return scheduledView(s);
 });
@@ -239,7 +333,7 @@ route('DELETE', '/api/scheduled/:id', async ({ me, params }) => {
   scheduledOr404(me, params.id);
   M.scheduled.delete(params.id);
   await M.db.write(M.db.S.deleteScheduled(params.id));
-  rt.toUser(me, 'scheduled', { count: [...M.scheduled.values()].filter(x => x.user === me).length });
+  rt.toUser(me, 'scheduled', { count: scheduledCount(me) });
   return { ok: true };
 });
 route('POST', '/api/scheduled/:id/send', async ({ me, params }) => {
@@ -247,30 +341,63 @@ route('POST', '/api/scheduled/:id/send', async ({ me, params }) => {
   await sendScheduled(s);
   return { ok: true };
 });
+// Le message n'est retiré de la liste qu'une fois publié (même transaction) : une panne au mauvais moment ne le perd pas.
+// S'il ne peut plus partir (canal archivé, compte désactivé…), il reste dans la liste avec la raison.
 async function sendScheduled(s) {
-  M.scheduled.delete(s.id);
-  await M.db.write(M.db.S.deleteScheduled(s.id));
-  rt.toUser(s.user, 'scheduled', { count: [...M.scheduled.values()].filter(x => x.user === s.user).length, sent: s.id });
+  if (s.sending) return;
+  s.sending = true;
   try {
     await checkPost(s.user, s.channel);
-    if (!validParent(s.parent, s.channel)) return;
-    await publish(newMessage(s.user, s));
-  } catch (err) { console.warn(`Envoi programmé de ${s.user} abandonné : ${err.message}`); }
+    if (!validParent(s.parent, s.channel)) fail(400, 'Le fil a été supprimé');
+    await publish(newMessage(s.user, s), { also: [M.db.S.deleteScheduled(s.id)] });
+    M.scheduled.delete(s.id);
+    rt.toUser(s.user, 'scheduled', { count: scheduledCount(s.user), sent: s.id });
+  } catch (err) {
+    if (!err.status) console.error('Envoi programmé reporté :', err.message); // panne passagère : nouvel essai au prochain passage
+    else if (s.error !== err.message) { s.error = err.message; rt.toUser(s.user, 'scheduled', { count: scheduledCount(s.user), failed: s.id, error: err.message }); }
+    throw err;
+  } finally { s.sending = false; }
 }
 
-// Tâches de fond : envois programmés arrivés à échéance, rappels « Plus tard »
-setInterval(() => {
+// ---------- Tâches de fond ----------
+// Envois programmés arrivés à échéance, rappels « Plus tard »
+function tick() {
   const now = Date.now();
-  for (const s of [...M.scheduled.values()]) if (s.at <= now) sendScheduled(s);
+  for (const s of [...M.scheduled.values()]) if (s.at <= now && !s.error) sendScheduled(s).catch(() => {});
   for (const [user, items] of Object.entries(M.saved)) {
-    if (!rt.isOnline(user)) continue; // le rappel attend que la personne soit connectée
+    const online = rt.isOnline(user);
+    if (!online && !push.canPush(user)) continue; // le rappel attend que la personne soit joignable
     for (const [id, s] of items) {
-      if (!s.remindAt || s.reminded || s.done || s.remindAt > now || !M.byId.has(id) || !M.canSee(user, M.byId.get(id).channel)) continue;
+      if (!s.remindAt || s.reminded || s.done || s.remindAt > now) continue;
+      const m = M.byId.get(id);
+      if (!m || !M.canSee(user, m.channel)) continue;
       s.reminded = true;
       M.db.write(M.db.S.saveSaved(user, id, s)).catch(() => {});
-      rt.toUser(user, 'reminder', savedView(id, s));
+      if (online) rt.toUser(user, 'reminder', savedView(id, s));
+      if (!rt.isActive(user)) push.notify(user, { t: 'reminder', id, ch: m.channel, parent: m.parent && !m.broadcast ? m.parent : null, name: M.users[m.user]?.profile?.displayName || m.user }, { urgency: 'high' });
     }
   }
-}, 5000).unref();
+}
+// Messages éphémères : supprime ce qui a dépassé la durée choisie. Un fil disparaît quand sa dernière réponse a expiré ;
+// les messages épinglés sont gardés.
+async function sweep() {
+  for (const [ch, { ms }] of M.retention) {
+    const limit = Date.now() - ms, doomed = [];
+    for (const m of M.messages) {
+      if (m.ts >= limit) break;
+      if (m.channel !== ch || m.pinned || (m.parent && M.byId.has(m.parent))) continue;
+      const replies = M.replies.get(m.id) || [];
+      if (replies.length && (replies.at(-1).ts >= limit || replies.some(r => r.pinned))) continue;
+      doomed.push(...replies, m);
+      if (doomed.length >= 2000) break; // le reste au prochain passage
+    }
+    if (!doomed.length) continue;
+    await removeMessages(doomed);
+    rt.broadcast('purge', { channel: ch, ids: doomed.map(m => m.id) }, ch);
+  }
+}
+const timers = [setInterval(tick, 5000), setInterval(() => sweep().catch(err => console.error('Messages éphémères :', err.message)), 60e3)];
+timers.forEach(t => t.unref());
+const stop = () => timers.forEach(clearInterval);
 
-module.exports = { publish };
+module.exports = { publish, sweep, stop };

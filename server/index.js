@@ -3,6 +3,7 @@
 //   node server.js                     démarre le chat (PORT=3000 par défaut, HTTPS auto-signé)
 //   LANCHAT_HTTP=1 node server.js      HTTP simple, derrière un proxy HTTPS (Dokploy/Traefik, voir Dockerfile)
 //   DATABASE_URL=postgres://…          PostgreSQL (sinon SQLite dans DATA_DIR, sans rien installer)
+//   LANCHAT_PUSH=0                     coupe les notifications push (seul cas où le serveur contacte l'extérieur)
 //   node server.js reset-user <nom>    supprime un compte (mot de passe oublié) pour qu'il puisse être recréé
 //   node server.js make-admin <nom>    donne le rôle d'administrateur à un compte
 //
@@ -12,7 +13,8 @@
 //   model.js     état en mémoire (comptes, canaux, messages…) et règles d'accès
 //   realtime.js  flux Server-Sent Events
 //   http.js      routeur, JSON, fichiers statiques compressés
-//   routes/      une route par fonctionnalité (auth, workspace, channels, messages, files, calls)
+//   push.js      notifications push (Web Push), chiffrées de bout en bout
+//   routes/      une route par fonctionnalité (auth, workspace, channels, messages, notes, files, calls)
 //
 // Sécurité : textes et fichiers arrivent ici déjà chiffrés (AES-GCM, dans le navigateur). Le serveur stocke et
 // relaie des données qu'il ne peut pas lire. Restent en clair : pseudos et profils, noms et sujets des canaux,
@@ -27,14 +29,15 @@ const { execFileSync } = require('child_process');
 const C = require('./config');
 const M = require('./model');
 const { openDb } = require('./db');
-const { json, match, serveStatic, readJson, HttpError } = require('./http');
-require('./routes/auth');
-require('./routes/workspace');
+const rt = require('./realtime');
+const push = require('./push');
+const { json, match, serveStatic, warmup, readJson, HttpError } = require('./http');
 require('./routes/channels');
-require('./routes/messages');
+require('./routes/notes');
 require('./routes/calls');
+const { stop: stopTimers, sweep } = require('./routes/messages');
 const { cleanOrphans } = require('./routes/files');
-const { sessionUser } = require('./routes/auth');
+const { sessionOf } = require('./routes/auth');
 const { newCode } = require('./routes/workspace');
 
 fs.mkdirSync(C.UPLOAD_DIR, { recursive: true });
@@ -43,7 +46,8 @@ const lanIps = () => Object.values(os.networkInterfaces()).flat()
 
 // ---------- Requêtes ----------
 async function handle(req, res) {
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(req.url.replace(/^\/+/, '/'), 'http://x'); } catch { return json(res, 400, { error: 'Adresse invalide' }); }
   const p = url.pathname;
 
   // Sonde de santé (Docker / Dokploy) : vérifie aussi la base
@@ -59,22 +63,33 @@ async function handle(req, res) {
 
   const found = match(req.method, p);
   if (!found) return json(res, 404, { error: 'Introuvable' });
-  const token = (req.headers.authorization || '').replace(/^Bearer /, '') || url.searchParams.get('token') || '';
-  const me = sessionUser(token);
+  // Jeton dans l'adresse : seulement là où le navigateur ne peut pas envoyer d'en-tête (flux temps réel, ancien fichier en clair)
+  const inUrl = p === '/api/events' || p.startsWith('/files/');
+  const token = (req.headers.authorization || '').replace(/^Bearer /, '') || (inUrl && url.searchParams.get('token')) || '';
+  const session = sessionOf(token);
+  const me = session?.user || null;
   if (!found.r.opts.public && !me) return json(res, 401, { error: 'Session expirée, reconnecte-toi' });
 
-  const ctx = { req, res, url, me, token, params: found.params, status: 200 };
+  const ctx = { req, res, url, me, session, token, params: found.params, status: 200 };
   let parsed;
   ctx.body = () => (parsed = parsed || readJson(req));
   ctx.ctx = ctx;
   const result = await found.r.handler(ctx);
   if (result === false) return; // réponse déjà envoyée (flux, fichier)
-  json(res, ctx.status, result ?? { ok: true });
+  await json(res, ctx.status, result ?? { ok: true });
 }
 function handler(req, res) {
   handle(req, res).catch(err => {
-    if (!(err instanceof HttpError)) console.error(err);
-    if (!res.headersSent) json(res, err.status || 500, { error: err.message || 'Erreur', ...(err.extra || {}) });
+    const known = err instanceof HttpError;
+    if (!known) console.error(err);
+    if (res.headersSent) return res.destroy();
+    if (err.close || !req.complete) { // corps refusé en cours de route : on répond, puis on coupe
+      res.setHeader('Connection', 'close');
+      res.on('finish', () => setTimeout(() => req.destroy(), 500).unref());
+      req.resume();
+    }
+    // Les détails d'une erreur imprévue restent dans le journal du serveur
+    return json(res, known ? err.status : 500, { error: known ? err.message : 'Erreur interne du serveur', ...(err.extra || {}) });
   });
 }
 
@@ -141,11 +156,17 @@ async function boot() {
   M.workspace.name = (await db.getConfig('workspaceName')) || 'LAN Chat';
   M.init(db, await db.load());
   M.nextId = Math.max(M.messages.reduce((max, m) => Math.max(max, m.id), 0), Number(await db.getConfig('lastId')) || 0) + 1;
-  cleanOrphans();
-  setInterval(cleanOrphans, 3600e3).unref();
+  await push.init();
+  const tidy = () => cleanOrphans().catch(err => console.error('Ménage des fichiers :', err.message));
+  tidy();
+  setInterval(tidy, 3600e3).unref();
+  sweep().catch(err => console.error('Messages éphémères :', err.message));
+  warmup(); // compression des fichiers de l'application, en tâche de fond
 
   const tls = loadTls();
-  createServer(tls).listen(C.PORT, '0.0.0.0', () => {
+  const server = createServer(tls);
+  onStop(server, db);
+  server.listen(C.PORT, '0.0.0.0', () => {
     const scheme = tls ? 'https' : 'http';
     console.log(`\n  💬 ${M.workspace.name} démarré\n`);
     console.log(`  Sur cette machine  : ${scheme}://localhost:${C.PORT}`);
@@ -162,6 +183,25 @@ async function boot() {
     }
     console.log(`\n  Base de données : ${db.label}\n`);
   });
+}
+
+// Arrêt propre (docker stop, redéploiement, Ctrl+C) : on n'accepte plus de requête, on finit les écritures, on ferme la base.
+function onStop(server, db) {
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(1), 8000).unref(); // Docker coupe à 10 s
+    stopTimers();
+    server.close();
+    rt.closeAll();
+    server.closeIdleConnections?.();
+    await new Promise(r => setTimeout(r, 150)); // laisse finir les requêtes en cours
+    await db.close().catch(err => console.error(err.message));
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
 }
 
 boot().catch(err => { console.error('\n  Démarrage impossible :', err.message, '\n'); process.exit(1); });
