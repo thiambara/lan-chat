@@ -248,6 +248,33 @@ test('emoji de l’équipe : ajout, réaction, droits', async () => {
   assert.equal((await call('DELETE', '/api/emoji/thieb', { token: T.fatou })).status, 403);
 });
 
+test('historique : aller à une date, puis remonter vers le présent', async () => {
+  await call('POST', '/api/channels', { token: T.awa, body: { name: 'histoire' } });
+  const ids = [];
+  for (let i = 0; i < 25; i++) ids.push((await call('POST', '/api/messages', { token: T.awa, body: { channel: 'histoire', enc: enc() } })).data);
+  const at = ids[15];
+  const day = (await call('GET', `/api/messages?channel=histoire&at=${at.ts}`, { token: T.awa })).data;
+  assert.ok(day.first <= at.id && day.messages.some(m => m.id === at.id));
+  const next = (await call('GET', `/api/messages?channel=histoire&after=${ids[19].id}`, { token: T.awa })).data;
+  assert.deepEqual(next.messages.map(m => m.id).filter(id => ids.some(x => x.id === id)), ids.slice(20).map(m => m.id));
+  assert.equal(next.hasNewer, false);
+});
+
+test('appel : un appareil qui se connecte pendant la sonnerie la reçoit, plus après un refus', async () => {
+  const callId = 'appel-test-01', offer = { to: 'moussa', kind: 'offer', callId, deviceId: 'devawa01', data: { sdp: 'x' } };
+  assert.equal((await call('POST', '/api/call', { token: T.awa, body: offer })).status, 200);
+  const late = await listen(T.moussa, 'tardif01');
+  const ring = await late.next('call');
+  assert.equal(ring.callId, callId);
+  assert.ok(late.hello().build, 'la version des fichiers est annoncée');
+  late.close();
+  await call('POST', '/api/call', { token: T.moussa, body: { to: 'awa', kind: 'decline', callId, deviceId: 'tardif01' } });
+  const after = await listen(T.moussa, 'tardif02');
+  await wait(150);
+  assert.equal(after.of('call').length, 0);
+  after.close();
+});
+
 test('activité et non-lus calculés par le serveur', async () => {
   const m = (await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc(), mentions: ['ines'] } })).data;
   const { items } = (await call('GET', '/api/activity', { token: T.ines })).data;

@@ -179,6 +179,21 @@ test('MCP : fichier envoyé lisible dans le navigateur, fichier du navigateur en
   const d2 = await awa.tool('download_file', { message_id: sent.data.id, directory: dir });
   assert.equal(d2.saved, path.join(dir, 'photo (1).png'), 'jamais d’écrasement');
 
+  // plusieurs fichiers dans un même message : tous sont cités, tous sont enregistrés
+  const pieces = [];
+  for (const [i, name] of ['plan.txt', 'budget.csv'].entries()) {
+    const e = await E2E.encryptFile(dm, new Uint8Array([i, i, i]), ch);
+    const r = await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + people.moussa.token, 'Content-Type': 'application/octet-stream' }, body: e.data })).json();
+    pieces.push({ id: r.fileId, name, type: 'text/plain', size: 3, iv: e.iv });
+  }
+  const metas = pieces.map(({ id, ...m }) => m);
+  const two = await call('POST', '/api/messages', { token: people.moussa.token, body: { channel: ch, enc: await E2E.encryptPayload(dm, { text: 'Voilà', file: metas[0], files: [metas[1]] }, ch), fileIds: pieces.map(p => p.id) } });
+  assert.equal(two.status, 201);
+  assert.equal((await awa.tool('read_messages', { user: 'moussa', limit: 1 })).messages[0].text, 'Voilà [fichier : plan.txt] [fichier : budget.csv]');
+  const d3 = await awa.tool('download_file', { message_id: two.data.id, directory: dir });
+  assert.deepEqual(d3.files.map(f => path.basename(f.saved)), ['plan.txt', 'budget.csv']);
+  assert.deepEqual([...fs.readFileSync(d3.files[1].saved)], [1, 1, 1]);
+
   assert.match((await awa.tool('send_file', { channel: 'general', path: path.join(DATA, 'absent.pdf') })).error, /introuvable/);
   assert.match((await awa.tool('download_file', { message_id: rootId })).error, /pas de fichier/);
 });
