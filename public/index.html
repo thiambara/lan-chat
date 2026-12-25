@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#10302a">
+<meta name="theme-color" content="#0f2f28">
 <title>LAN Chat</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -17,7 +17,7 @@
   // Appliqué avant le premier rendu, pour éviter un flash de thème
   try {
     const t = localStorage.getItem('lanchat:theme'), s = localStorage.getItem('lanchat:side'), d = localStorage.getItem('lanchat:density'), z = localStorage.getItem('lanchat:textsize');
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.side = s || 'foret';
     if (d) document.documentElement.dataset.density = d;
     if (z) document.documentElement.dataset.textsize = z;
@@ -120,7 +120,7 @@
   <aside class="side" id="side" aria-label="Navigation">
     <header class="side-head">
       <button class="ws-btn" id="wsBtn" type="button" aria-haspopup="menu">
-        <span class="ws-name" id="wsName">LAN Chat</span><svg class="ic sm" aria-hidden="true"><use href="#i-chev-down"/></svg>
+        <span class="ws-mark" id="wsMark"></span><span class="ws-name" id="wsName">LAN Chat</span><svg class="ic sm" aria-hidden="true"><use href="#i-chev-down"/></svg>
       </button>
       <button class="side-ic" id="newMsgBtn" type="button" aria-label="Nouveau message" title="Nouveau message"><svg class="ic" aria-hidden="true"><use href="#i-compose"/></svg></button>
     </header>

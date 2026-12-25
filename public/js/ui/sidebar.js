@@ -6,6 +6,7 @@ import { state, bus, isDm, isGroup, isDirect, isSelf, dmId, dmOther, nameOf, sta
 import { post } from '../core/api.js';
 import { hrefOf, linkToMessage } from '../core/router.js';
 import { menu, toast, promptBox } from './layer.js';
+import { weave } from './weave.js';
 import { avatarHtml } from './avatar.js';
 import { drafts } from './composer.js';
 
@@ -91,7 +92,7 @@ export function renderMe() {
     <span>${st ? `${emojiHtml(st.emoji || '')} ${esc(st.text || '')}` : dnd ? 'Notifications en pause' : u?.away ? 'Absent' : 'En ligne'}</span></span>${icon('settings', 'sm')}`;
   const b = $('#meBtn');
   if (b._html !== html) { b._html = html; b.innerHTML = html; b.setAttribute('aria-label', `Ton profil et tes préférences : ${nameOf(state.me)}`); }
-  if ($('#wsName').textContent !== state.workspace.name) $('#wsName').textContent = state.workspace.name;
+  if ($('#wsName').textContent !== state.workspace.name || !$('#wsMark').firstChild) { $('#wsName').textContent = state.workspace.name; $('#wsMark').innerHTML = weave(state.workspace.name, { cell: 2.5 }); }
 }
 
 // ---------- Interactions ----------

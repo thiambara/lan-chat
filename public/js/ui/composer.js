@@ -200,6 +200,10 @@ export function makeComposer(host, opts) {
   ac.addEventListener('mousedown', e => { const item = e.target.closest('.ac-item'); if (item) { e.preventDefault(); pickAc(Number(item.dataset.i)); } });
 
   ta.addEventListener('input', () => {
+    // « :smile: » ou « :sourire: » tapé en entier devient l'emoji (les emojis de l'équipe gardent leur nom)
+    const at = ta.selectionStart, code = ta.value[at - 1] === ':' && ta.value.slice(Math.max(0, at - 36), at).match(/(?:^|[\s(]):([a-z0-9_+-]{2,32}):$/i);
+    const known = code && !state.emojis.has(code[1]) && EMOJIS.find(e => e.kw.includes(code[1].toLowerCase()));
+    if (known) return replace(at - code[1].length - 2, at, known.ch);
     refresh(); updateAc();
     clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 400);
     const now = Date.now();

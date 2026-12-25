@@ -5,7 +5,6 @@
 import { plainPreview } from '../lib/markdown.js';
 import { ping } from '../lib/sound.js';
 import { state, bus, isDm, label, nameOf, prefOf, mentionsMe, isDnd, inQuiet } from '../core/state.js';
-import { isLooking } from '../core/presence.js';
 import { openConvo } from '../core/router.js';
 import { Push } from '../core/push.js';
 import { toast } from './layer.js';
@@ -39,7 +38,8 @@ export function notify(m) {
   const where = inThread ? `Fil · ${label(m.channel)}` : label(m.channel), who = nameOf(m.user), dm = isDm(m.channel);
   const quiet = state.settings.notify?.preview === false;
   ping();
-  if (isLooking() || !document.hidden) toast(`${who}${dm ? '' : ' · ' + where} : ${previewOf(m).slice(0, 80)}`, { onClick: open, key: m.channel });
+  const shown = !m.parent && state.route.view === 'channel' && state.route.ch === m.channel; // déjà sous les yeux
+  if (!document.hidden && !shown) toast(`${who}${dm ? '' : ' · ' + where} : ${previewOf(m).slice(0, 80)}`, { onClick: open, key: m.channel });
   systemNotify(dm ? who : `${who} · ${where}`, quiet ? 'Nouveau message' : previewOf(m), m.parent ? 't' + m.parent : m.channel, open);
 }
 export function notifyReminder(s) {

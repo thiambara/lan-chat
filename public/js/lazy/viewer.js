@@ -23,7 +23,7 @@ export async function openViewer(items, index = 0) {
       <button type="button" class="icon-btn" data-v="goto" title="Voir le message" aria-label="Voir le message">${icon('forward')}</button>
       <button type="button" class="icon-btn" data-v="save" title="Télécharger" aria-label="Télécharger">${icon('download')}</button>
       <button type="button" class="icon-btn" data-v="close" title="Fermer (Échap)" aria-label="Fermer">${icon('x')}</button></header>
-    <button type="button" class="v-nav prev" data-v="prev" aria-label="Image précédente">${icon('chev-right')}</button>
+    <button type="button" class="v-nav prev" data-v="prev" aria-label="Image précédente">${icon('back')}</button>
     <div class="v-stage"></div>
     <button type="button" class="v-nav next" data-v="next" aria-label="Image suivante">${icon('chev-right')}</button></div>`);
   const stage = $('.v-stage', el), back = document.activeElement;

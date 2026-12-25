@@ -12,18 +12,18 @@ import { openProfile, editStatus, setDnd, DND_CHOICES } from './profile.js';
 import { createChannel } from './details.js';
 
 // ---------- Apparence (appliquée tout de suite, gardée dans ce navigateur) ----------
-export const SIDES = [['foret', 'Forêt', '#10302a'], ['nuit', 'Nuit', '#131b2e'], ['aubergine', 'Aubergine', '#34193a'], ['terre', 'Terre', '#3a2418'], ['graphite', 'Graphite', '#1b1d1f'], ['clair', 'Clair', '#f1f3f2']];
+export const SIDES = [['foret', 'Forêt', '#0f2f28'], ['nuit', 'Nuit', '#131b2e'], ['aubergine', 'Aubergine', '#34193a'], ['terre', 'Terre', '#3a2418'], ['graphite', 'Graphite', '#1b1d1f'], ['clair', 'Clair', '#f1f3f2']];
 export function applyAppearance() {
   const root = document.documentElement;
   const theme = store.get('theme') || 'auto';
-  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  root.dataset.theme = theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
   root.dataset.side = store.get('side') || 'foret';
   const density = store.get('density');
   if (density === 'compact') root.dataset.density = 'compact'; else delete root.dataset.density;
   const size = store.get('textsize');
   if (size && size !== 'normal') root.dataset.textsize = size; else delete root.dataset.textsize;
   const side = getComputedStyle(root).getPropertyValue('--side-bg').trim();
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', side || '#10302a');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', side || '#0f2f28');
 }
 
 // Le navigateur propose d'installer l'application : on garde l'occasion pour le menu

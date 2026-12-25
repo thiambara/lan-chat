@@ -1,7 +1,7 @@
 // Administration : tableau de bord, espace de travail, membres.
 import { $, esc, icon, h, copyText } from '../lib/dom.js';
 import { fmtOn, fmtAgo, fmtSize, plural } from '../lib/format.js';
-import { state, nameOf, user } from '../core/state.js';
+import { state, nameOf, user, label } from '../core/state.js';
 import { api, patch, post } from '../core/api.js';
 import { modal, toast, confirmBox, busy, menu } from '../ui/layer.js';
 import { avatarHtml } from '../ui/avatar.js';
@@ -24,6 +24,9 @@ export async function admin(section = 'stats') {
   show(section);
 }
 
+// Un groupe dont l'admin ne fait pas partie reste anonyme
+const convoName = t => t.title || (state.channels.has(t.name) ? label(t.name) : t.name.startsWith('g-') ? 'Un groupe' : `#${t.name}`);
+
 // ---------- Tableau de bord ----------
 async function stats(el) {
   el.innerHTML = '<div class="edge"><span class="spin"></span></div>';
@@ -32,14 +35,14 @@ async function stats(el) {
   const diff = prev ? Math.round((week - prev) / prev * 100) : null;
   const tile = (label, value, sub = '') => `<div class="stat"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
   el.innerHTML = `<div class="stats">
-      ${tile('En ligne', num(s.online), `sur ${plural(s.users - s.deactivated, 'membre actif', 'membres actifs')}`)}
-      ${tile('Messages, 7 jours', num(week), diff === null ? '' : `${diff > 0 ? '+' : ''}${diff} % sur la semaine précédente`)}
-      ${tile('Messages au total', num(s.messages), `dans ${plural(s.channels, 'canal ou groupe', 'canaux et groupes')}`)}
+      ${tile('En ligne', num(s.online), `sur ${plural(s.users - s.deactivated, 'membre', 'membres')}`)}
+      ${tile('Cette semaine', num(week), diff === null ? 'messages' : `messages, ${diff > 0 ? '+' : ''}${diff} % en 7 jours`)}
+      ${tile('Au total', num(s.messages), `messages,  ${plural(s.channels, 'canal ou groupe', 'canaux et groupes')}`)}
       ${tile('Fichiers', fmtSize(s.files.bytes), `${num(s.files.count)} chiffrés${s.disk ? `, ${fmtSize(s.disk.free)} libres` : ''}`)}</div>
     <h3>Messages par jour <small>30 derniers jours</small><button type="button" class="link-btn" data-table aria-expanded="false">Voir en tableau</button></h3>
     <div class="chart"></div>
     <h3>Conversations les plus actives <small>30 derniers jours</small></h3>
-    <div class="bars">${s.top.map(t => `<div class="bar-row"><span title="${esc(t.title || t.name)}">${esc(t.title || '#' + t.name)}</span><i style="--w:${t.count / s.top[0].count * 100}%"></i><b>${num(t.count)}</b></div>`).join('') || '<p class="muted">Pas encore de messages.</p>'}</div>
+    <div class="bars">${s.top.map(t => `<div class="bar-row"><span>${esc(convoName(t))}</span><i style="--w:${t.count / s.top[0].count * 100}%"></i><b>${num(t.count)}</b></div>`).join('') || '<p class="muted">Pas encore de messages.</p>'}</div>
     <h3>Serveur</h3><dl class="kv"><div><dt>Version</dt><dd>LAN Chat ${esc(s.version)} · Node ${esc(s.node)}</dd></div><div><dt>Base de données</dt><dd>${esc(s.database)}</dd></div>
       <div><dt>En marche depuis</dt><dd>${uptime(s.uptime)}</dd></div><div><dt>Mémoire</dt><dd>${fmtSize(s.memory)}</dd></div>
       <div><dt>Clé de récupération créée par</dt><dd>${plural(s.recovery, 'membre', 'membres')} sur ${s.users - s.deactivated}</dd></div></dl>`;

@@ -122,7 +122,7 @@ export function fileUrl(channel, f) {
   let e = files.get(f.id);
   if (e) files.delete(f.id); // remis en fin de liste : utilisé récemment
   else {
-    e = { size: f.size || 0, ref: '', url: loadFile(channel, f).then(blob => (e.ref = URL.createObjectURL(blob))) };
+    e = { size: f.size || 0, ref: '', url: loadFile(channel, f).then(blob => { e.blob = blob; return (e.ref = URL.createObjectURL(blob)); }) };
     e.url.catch(() => files.delete(f.id));
   }
   files.set(f.id, e);
@@ -138,8 +138,15 @@ export function fileUrl(channel, f) {
   return e.url;
 }
 // Un fichier qu'on vient d'envoyer s'affiche sans être retéléchargé
-export const rememberFile = (id, blob) => { const ref = URL.createObjectURL(new Blob([blob], { type: safeType(blob.type) })); files.set(id, { size: blob.size, ref, url: Promise.resolve(ref) }); };
-export const fileBlob = async (channel, f) => (await fetch(await fileUrl(channel, f))).blob();
+export function rememberFile(id, file) {
+  const blob = new Blob([file], { type: safeType(file.type) }), ref = URL.createObjectURL(blob);
+  files.set(id, { size: blob.size, ref, blob, url: Promise.resolve(ref) });
+}
+// Le contenu lui-même (aperçu d'un texte, transfert) : lu en mémoire, la politique de sécurité interdit fetch('blob:…')
+export async function fileBlob(channel, f) {
+  const url = await fileUrl(channel, f);
+  return f.e2e ? files.get(f.id).blob : (await fetch(url)).blob();
+}
 const META = ['name', 'type', 'size', 'iv', 'voice', 'w', 'h', 'blur'];
 export const fileMeta = f => Object.fromEntries(META.filter(k => f[k]).map(k => [k, f[k]]));
 export async function encryptBlob(ch, blob) {

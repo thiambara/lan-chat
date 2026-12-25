@@ -10,6 +10,7 @@ import { go, openConvo } from '../core/router.js';
 import { Archive } from '../core/archive.js';
 import { store } from '../lib/store.js';
 import { renderMessage, isCont, whereOf, kindOf, extOf, fileColor } from '../ui/messages.js';
+import { weave } from '../ui/weave.js';
 import { avatarHtml } from '../ui/avatar.js';
 import { drafts } from '../ui/composer.js';
 import { openThread } from '../ui/thread.js';
@@ -298,9 +299,8 @@ const RENDER = {
     const q = norm($('[data-filter]', box).value.trim());
     const list = [...state.channels.values()].filter(c => c.kind !== 'group' && (norm(c.name).includes(q) || norm(c.topic + c.description).includes(q)))
       .sort((a, b) => a.archived - b.archived || (state.last[b.name] || 0) - (state.last[a.name] || 0));
-    $('.browse-list', box).innerHTML = list.map(c => `<div class="browse-row" data-ch="${esc(c.name)}">
-        <span class="row-ic">${icon(c.archived ? 'archive' : c.private ? 'lock' : 'hash')}</span>
-        <div class="row-text"><b>${esc(c.name)}${c.archived ? ' <span class="tag">archivé</span>' : ''}</b>
+    $('.browse-list', box).innerHTML = list.map(c => `<div class="browse-row" data-ch="${esc(c.name)}">${weave(c.name, { cell: 2 })}
+        <div class="row-text"><b>${icon(c.archived ? 'archive' : c.private ? 'lock' : 'hash', 'sm')}${esc(c.name)}${c.archived ? ' <span class="tag">archivé</span>' : ''}</b>
         <small>${isMember(c.name) ? `<span class="joined">${icon('check', 'xs')}Membre</span> · ` : ''}${plural(c.members.length, 'membre', 'membres')}${c.topic ? ' · ' + esc(c.topic) : c.description ? ' · ' + esc(c.description) : ''}</small></div>
         ${c.archived ? '' : isMember(c.name) ? (c.name === 'general' ? '' : '<button type="button" class="btn sm" data-b="leave">Quitter</button>') : '<button type="button" class="btn sm primary" data-b="join">Rejoindre</button>'}</div>`).join('')
       || '<div class="pane-empty">Aucun canal ne correspond.</div>';

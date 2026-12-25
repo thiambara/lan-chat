@@ -12,6 +12,7 @@ import { isLooking } from '../core/presence.js';
 import { go } from '../core/router.js';
 import { MsgList } from '../ui/msglist.js';
 import { makeComposer, typingHtml } from '../ui/composer.js';
+import { weave } from '../ui/weave.js';
 import { avatarHtml } from '../ui/avatar.js';
 import { openProfile } from '../ui/profile.js';
 import { openDetails, editTopic, durationLabel } from '../ui/details.js';
@@ -128,11 +129,11 @@ export function renderBanners() {
 // ---------- Introduction (début de la conversation) ----------
 function introEl(ch) {
   const c = channel(ch);
-  if (isSelf(ch)) return h(`<div class="intro">${avatarHtml(state.me, { size: 's72' })}<h2>Ton espace perso</h2>
+  if (isSelf(ch)) return h(`<div class="intro">${weave(ch)}${avatarHtml(state.me, { size: 's72' })}<h2>Ton espace perso</h2>
     <p>Garde ici tes notes, liens, bouts de code et fichiers. Tout est chiffré avec ta propre clé : <b>personne d’autre ne peut le lire</b>, et tu le retrouves sur tous tes appareils.</p></div>`);
   if (isDm(ch)) {
     const other = dmOther(ch);
-    const el = h(`<div class="intro">${avatarHtml(other, { size: 's72' })}<h2>${esc(nameOf(other))}</h2>
+    const el = h(`<div class="intro">${weave(ch)}${avatarHtml(other, { size: 's72' })}<h2>${esc(nameOf(other))}</h2>
       <p>Le début de ta conversation privée avec <b>${esc(nameOf(other))}</b>. Elle est chiffrée de bout en bout : vous seuls pouvez la lire.</p>
       <div class="intro-actions"><button type="button" class="btn sm" data-intro="profile">${icon('info', 'sm')}Voir le profil</button></div>
       <div class="safety">${icon('shield')}<span>Code de sécurité : <code>…</code><br>Comparez-le de vive voix : s’il est identique chez vous deux, personne ne s’est glissé entre vous.</span></div></div>`);
@@ -144,7 +145,7 @@ function introEl(ch) {
   }
   if (isGroup(ch)) {
     const others = c.members.filter(n => n !== state.me);
-    const el = h(`<div class="intro"><div class="intro-avs">${others.slice(0, 5).map(n => avatarHtml(n, { size: 's56' })).join('')}</div><h2>${esc(groupTitle(c))}</h2>
+    const el = h(`<div class="intro">${weave(ch)}<div class="intro-avs">${others.slice(0, 5).map(n => avatarHtml(n, { size: 's56' })).join('')}</div><h2>${esc(groupTitle(c))}</h2>
       <p>Une conversation à ${c.members.length}, avec ${esc(others.map(nameOf).join(', '))}. Elle est privée et chiffrée de bout en bout.</p>
       <div class="intro-actions"><button type="button" class="btn sm" data-intro="about">${icon('edit', 'sm')}Donner un nom</button><button type="button" class="btn sm" data-intro="invite">${icon('user-plus', 'sm')}Ajouter quelqu’un</button></div></div>`);
     $('[data-intro="about"]', el).onclick = () => openDetails(ch, 'about', true);
@@ -152,7 +153,7 @@ function introEl(ch) {
     return el;
   }
   const by = c?.createdBy ? `créé par ${esc(nameOf(c.createdBy))} ` : '';
-  const el = h(`<div class="intro"><div class="intro-mark">${icon(c?.private ? 'lock' : 'hash')}</div><h2>${c?.private ? '' : '#'}${esc(ch)}</h2>
+  const el = h(`<div class="intro">${weave(ch)}<div class="intro-mark">${icon(c?.private ? 'lock' : 'hash')}</div><h2>${c?.private ? '' : '#'}${esc(ch)}</h2>
     <p>${c?.description ? esc(c.description) : `C’est le tout début du canal ${c?.private ? 'privé' : ''} <b>#${esc(ch)}</b>${by ? `, ${by}` : ''}${c?.created ? ` ${esc(fmtOn(c.created))}` : ''}.`}</p>
     <p class="intro-note">Les messages sont chiffrés de bout en bout. Mentionne <b>@tous</b> pour prévenir tout le canal ; survole un message pour y répondre dans un fil.</p>
     <div class="intro-actions">${isMember(ch) && !c?.archived ? `<button type="button" class="btn sm" data-intro="about">${icon('edit', 'sm')}${c?.description ? 'Modifier la description' : 'Ajouter une description'}</button>` : ''}
@@ -186,7 +187,7 @@ export async function openChannel(ch, msgId = null) {
   readMark = state.unread[ch]?.count ? state.reads[ch] ?? 0 : null;
   const token = loading = {};
   if (data && !missing) { paint(true, msgId); if (!data.stale) return settled(ch, msgId); }
-  else { list.render([], { fresh: true, top: [h('<div class="skel" aria-hidden="true">' + '<i></i>'.repeat(7) + '</div>')] }); }
+  else { list.render([], { fresh: true, top: [h('<div aria-hidden="true">' + [70, 44, 86, 58, 30, 74].map(w => `<div class="skel"><i></i><i style="--w:${w}%"></i></div>`).join('') + '</div>')] }); }
   if (!isDm(ch) && isMember(ch)) ensureChannelKey(ch).then(renderBanners).catch(() => {});
   try { data = await fetchPage(ch, msgId ? `around=${msgId}` : ''); }
   catch (e) {
@@ -236,7 +237,8 @@ function paint(opening = false, msgId = null) {
   box.scrollTop = line.offsetTop - 90;
   const news = data.messages.filter(m => m.id > readMark && m.user !== state.me);
   if (!news.length) return;
-  $('#main').appendChild(h(`<div class="unread-bar" role="status"><span>${plural(state.unread[ch]?.count || news.length, 'nouveau message', 'nouveaux messages')} depuis ${fmtTime(news[0].ts)}</span>
+  barAt = Date.now();
+  $('#main').appendChild(h(`<div class="unread-bar" role="status"><span>${plural(Math.max(state.unread[ch]?.count || 0, news.length), 'nouveau message', 'nouveaux messages')} depuis ${fmtTime(news[0].ts)}</span>
     <button type="button" data-ub="read">Tout lu</button><button type="button" data-ub="latest" aria-label="Aller au dernier message">${icon('down', 'sm')}</button></div>`));
 }
 export const repaint = batched(() => paint());
@@ -270,7 +272,12 @@ function checkEdges() {
   if (data.hasMore && box.scrollTop < 700) loadEdge(true);
   else if (data.hasNewer && list.distance() < 700) loadEdge(false);
 }
-box.addEventListener('scroll', checkEdges, { passive: true });
+let barAt = 0;
+box.addEventListener('scroll', () => {
+  checkEdges();
+  // Arrivé tout en bas : la barre « nouveaux messages » n'a plus rien à dire
+  if (list.distance() < 24 && Date.now() - barAt > 600) $('.unread-bar')?.remove();
+}, { passive: true });
 export async function toLatest() {
   const ch = state.route.ch, data = here();
   $('.unread-bar')?.remove();

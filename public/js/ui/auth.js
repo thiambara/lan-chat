@@ -3,6 +3,7 @@ import { $, esc, icon } from '../lib/dom.js';
 import { store } from '../lib/store.js';
 import { E2E } from '../lib/e2e.js';
 import { busy } from './layer.js';
+import { weave } from './weave.js';
 
 const NAME_RE = /^[\w.\-À-ÿ]{2,32}$/;
 async function postJson(url, body) {
@@ -33,13 +34,9 @@ export function showAuth({ flash = '' } = {}) {
     const el = $('#auth');
     el.innerHTML = `<section class="auth-brand">
         <div class="auth-logo"><img src="/icon.svg" alt="">${esc(workspace)}</div>
-        <div class="auth-pitch"><h1>Le chat de l’équipe, rien que pour vous.</h1>
-          <p>Canaux, messages directs, fils, notes partagées, appels audio et vidéo, sur votre propre serveur.</p>
-          <div class="auth-convo" aria-hidden="true"><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span><b></b><b></b><b></b></span></div></div></div>
-        <ul class="auth-points">
-          <li>${icon('lock')}<span><b>Chiffré de bout en bout.</b> Tes messages et fichiers sont chiffrés dans ton navigateur : le serveur ne peut pas les lire.</span></li>
-          <li>${icon('shield')}<span><b>Chez vous.</b> Les données restent sur le serveur de l’équipe, sur votre réseau.</span></li>
-        </ul>
+        <div class="auth-cloth">${weave(workspace, { cell: 7 })}</div>
+        <div class="auth-pitch"><h1>Le chat de l’équipe, tissé chez vous.</h1>
+          <p>Canaux, fils, notes partagées, appels audio et vidéo : tout reste sur votre serveur, et tout est chiffré dans ton navigateur avant de partir.</p></div>
       </section>
       <section class="auth-form-wrap"><form class="auth-form" novalidate>
         <h2 data-title></h2><p data-sub></p>
