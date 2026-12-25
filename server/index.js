@@ -166,6 +166,14 @@ async function boot() {
   const tls = loadTls();
   const server = createServer(tls);
   onStop(server, db);
+  server.on('error', async err => {
+    if (err.syscall !== 'listen') return console.error('Serveur :', err.message);
+    console.error('\n  Démarrage impossible :', err.code === 'EADDRINUSE'
+      ? `le port ${C.PORT} est déjà utilisé par un autre programme.\n  Choisis-en un autre, par exemple : PORT=${C.PORT + 1000} node server.js`
+      : err.code === 'EACCES' ? `le port ${C.PORT} est réservé au système. Choisis-en un au-dessus de 1024.` : err.message, '\n');
+    await db.close().catch(() => {});
+    process.exit(1);
+  });
   server.listen(C.PORT, '0.0.0.0', () => {
     const scheme = tls ? 'https' : 'http';
     console.log(`\n  💬 ${M.workspace.name} démarré\n`);
