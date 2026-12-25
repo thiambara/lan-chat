@@ -5,8 +5,9 @@ import { store } from '../lib/store.js';
 import { fmtFuture, fmtSize, at, nextMonday } from '../lib/format.js';
 import { extractMentions, emojiHtml } from '../lib/markdown.js';
 import { EMOJIS } from '../lib/emoji-data.js';
-import { state, bus, isDm, isDirect, nameOf, people, channel, isOnline } from '../core/state.js';
+import { state, bus, isDm, isDirect, nameOf, label, people, channel, isOnline } from '../core/state.js';
 import { post, patch } from '../core/api.js';
+import { openConvo } from '../core/router.js';
 import { ensureChannelKey, encryptFor } from '../core/keys.js';
 import { send as sendMessage } from '../core/outbox.js';
 import { toast, menu, modal } from './layer.js';
@@ -123,6 +124,7 @@ export function makeComposer(host, opts) {
     const key = draftKey(opts.target());
     if (key === c.key) return;
     if (c.key) drafts.set(c.key, ta.value);
+    if (root.classList.contains('recording')) import('../lazy/recorder.js').then(r => r.hold());
     c.key = key;
     ta.value = drafts.get(key);
     renderTray(); refresh(); hideAc();
@@ -409,12 +411,16 @@ export function makeComposer(host, opts) {
 
   // ---------- Message vocal ----------
   $('[data-tool="voice"]', root).onclick = async () => {
-    const target = opts.target();
+    const target = opts.target(), from = c.key;
     const { record } = await import('../lazy/recorder.js');
     const v = await record($('.rec', root), root);
     if (!v) return;
     if (!isDm(target.channel)) await ensureChannelKey(target.channel).catch(() => {});
-    sendMessage(target.channel, { text: '' }, { parent: target.parent, uploads: [makeUpload(target.channel, v.file, { voice: v.voice })] });
+    const up = makeUpload(target.channel, v.file, { voice: v.voice });
+    if (!v.held) return sendMessage(target.channel, { text: '' }, { parent: target.parent, uploads: [up] });
+    trays.set(from, [...(trays.get(from) || []), up]);
+    if (c.key === from) { renderTray(); refresh(); }
+    toast(`Message vocal gardé en brouillon dans ${label(target.channel)}`, { action: 'Y retourner', onAction: () => openConvo(target.channel) });
   };
   return c;
 }

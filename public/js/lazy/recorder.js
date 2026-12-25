@@ -1,10 +1,12 @@
 // Enregistreur de messages vocaux (5 min au maximum) : niveau sonore en direct, pause, envoi ou annulation.
 import { $, icon } from '../lib/dom.js';
 import { fmtDur } from '../lib/format.js';
-import { toast } from '../ui/layer.js';
+import { toast, topModal } from '../ui/layer.js';
 
 const MAX = 5 * 60e3;
 let active = null;
+// Changement de conversation pendant l'enregistrement : on s'arrête là, sans rien perdre ni envoyer
+export const hold = () => active?.finish(true, true);
 // Réduit les niveaux relevés à n barres (0-100) pour la forme d'onde
 function downsample(levels, n) {
   if (!levels.length) return [];
@@ -56,7 +58,7 @@ export async function record(host, root) {
       $('.rec-time', host).textContent = fmtDur(elapsed);
       if (elapsed >= MAX) finish(true);
     }, 100);
-    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } };
+    const onKey = e => { if (e.key === 'Escape' && !topModal()) { e.preventDefault(); e.stopPropagation(); finish(false); } };
     document.addEventListener('keydown', onKey, true);
     host.onclick = e => {
       const b = e.target.closest('[data-r]');
@@ -69,7 +71,7 @@ export async function record(host, root) {
         b.setAttribute('aria-label', paused ? 'Mettre en pause' : 'Reprendre');
       } else finish(b.dataset.r === 'send');
     };
-    function finish(send) {
+    function finish(send, held = false) {
       if (!active) return;
       active = null;
       clearInterval(timer);
@@ -80,11 +82,11 @@ export async function record(host, root) {
         stream.getTracks().forEach(t => t.stop());
         actx.close().catch(() => {});
         if (!send) return resolve(null);
-        if (elapsed < 700) { toast('Message vocal trop court'); return resolve(null); }
+        if (elapsed < 700) { if (!held) toast('Message vocal trop court'); return resolve(null); }
         const type = (mr.mimeType || 'audio/webm').split(';')[0];
         const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
         const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-');
-        resolve({ file: new File(chunks, `vocal-${stamp}.${ext}`, { type }), voice: { duration: elapsed, peaks: downsample(levels, 48) } });
+        resolve({ held, file: new File(chunks, `vocal-${stamp}.${ext}`, { type }), voice: { duration: elapsed, peaks: downsample(levels, 48) } });
       };
       mr.stop();
     }
