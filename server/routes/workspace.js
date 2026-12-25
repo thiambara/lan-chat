@@ -8,7 +8,7 @@ const rt = require('../realtime');
 const huddles = require('./calls');
 const { dropSessions } = require('./auth');
 const push = require('../push');
-const { route, fail, str, buildId } = require('../http');
+const { route, fail, str, date, buildId } = require('../http');
 const { MAX_AVATAR, MAX_EMOJI, EMOJI_NAME_RE, UPLOAD_DIR, VERSION } = require('../config');
 
 // ---------- Flux temps réel ----------
@@ -76,20 +76,21 @@ const cleanQuiet = q => (q && q.on ? { on: true, from: minutes(q.from), to: minu
 // et réglages personnels (notifications, heures calmes, accusés de lecture)
 route('PATCH', '/api/me', async ({ me, body }) => {
   const b = await body();
-  const p = M.users[me].profile = { ...M.users[me].profile };
+  const p = { ...M.users[me].profile };
   if ('displayName' in b) p.displayName = str(b.displayName, 60);
   if ('title' in b) p.title = str(b.title, 80);
   if ('status' in b) {
     p.status = b.status && (b.status.text || b.status.emoji)
-      ? { emoji: str(b.status.emoji, 16), text: str(b.status.text, 100), until: Number(b.status.until) || null }
+      ? { emoji: str(b.status.emoji, 34), text: str(b.status.text, 100), until: date(b.status.until) }
       : null;
   }
-  if ('dndUntil' in b) p.dndUntil = Number(b.dndUntil) || null;
+  if ('dndUntil' in b) p.dndUntil = date(b.dndUntil);
   if ('away' in b) p.away = !!b.away;
   if (b.notify) p.notify = { level: ['all', 'mentions', 'none'].includes(b.notify.level) ? b.notify.level : 'mentions', preview: b.notify.preview !== false };
   if ('quiet' in b) p.quiet = cleanQuiet(b.quiet);
   if ('receipts' in b) p.receipts = !!b.receipts;
-  await M.saveUser(me);
+  await M.db.write(M.db.S.saveUser(me, { ...M.users[me], profile: p })); // retenu une fois enregistré
+  M.users[me].profile = p;
   if (['displayName', 'title', 'status', 'dndUntil', 'away'].some(k => k in b)) rt.broadcast('user', M.userView(me));
   if (['notify', 'quiet', 'receipts'].some(k => k in b)) rt.toUser(me, 'settings', M.settingsOf(me));
   return M.userView(me);
@@ -200,7 +201,7 @@ route('POST', '/api/prefs', async ({ me, body }) => {
 route('POST', '/api/read', async ({ me, body }) => {
   const b = await body();
   const key = str(b.key, 80);
-  let id = Math.max(0, Number(b.id) || 0);
+  let id = Math.min(M.nextId - 1, Math.max(0, Math.floor(Number(b.id)) || 0)); // jamais au-delà du dernier message
   const thread = /^t:(\d+)$/.exec(key);
   if (thread) { const p = M.byId.get(Number(thread[1])); if (!p || !M.canSee(me, p.channel)) fail(400, 'Fil inconnu'); }
   else if (!M.validConvo(key) || !M.canSee(me, key)) fail(400, 'Conversation inconnue');

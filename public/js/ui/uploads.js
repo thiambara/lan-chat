@@ -46,6 +46,7 @@ export function makeUpload(ch, file, extra = {}) {
       return item;
     } catch (e) { running = null; item.error = e.message; change(); throw e; }
   })());
+  item.reset = () => { running = null; item.done = false; item.progress = 0; }; // le serveur n'a plus le fichier : ready() le renverra
   item.cancel = () => abort.abort();
   item.local = () => ({ id, name: file.name, type: file.type, size: file.size, e2e: true, ...(item.dims || {}), ...extra });
   item.ready().catch(() => {});

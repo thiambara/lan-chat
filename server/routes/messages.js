@@ -6,7 +6,7 @@ const path = require('path');
 const M = require('../model');
 const rt = require('../realtime');
 const push = require('../push');
-const { route, fail, validEnc, cleanEnc, str, strings } = require('../http');
+const { route, fail, validEnc, cleanEnc, str, date, strings } = require('../http');
 const { PAGE_SIZE, UPLOAD_DIR, MAX_FILES, EMOJI_NAME_RE } = require('../config');
 
 const msgOr404 = (me, id) => {
@@ -39,16 +39,18 @@ async function checkPost(me, channel) {
 
 // Publie un nouveau message (et la mise à jour du résumé de fil de son parent).
 // `also` : écritures à faire dans la même transaction (ex. retirer l'envoi programmé d'où vient ce message).
-async function publish(msg, { cid, also = [] } = {}) {
+async function publish(msg, { cid, also = [], auto = false } = {}) {
   // Le dernier identifiant attribué est mémorisé : un message supprimé ne voit jamais son id réutilisé.
   await M.db.batch([M.db.S.insertMessage(msg), M.db.S.setConfig('lastId', msg.id), ...also]);
   M.addToIndex(msg);
-  // Écrire dans une conversation la marque comme lue pour son auteur
-  M.setRead(msg.user, msg.parent ? 't:' + msg.parent : msg.channel, msg.id).catch(() => {});
-  if (msg.parent && msg.broadcast) M.setRead(msg.user, msg.channel, msg.id).catch(() => {});
+  // Écrire dans une conversation la marque comme lue pour son auteur (sauf si le message est parti tout seul)
+  if (!auto) {
+    M.setRead(msg.user, msg.parent ? 't:' + msg.parent : msg.channel, msg.id).catch(() => {});
+    if (msg.parent && msg.broadcast) M.setRead(msg.user, msg.channel, msg.id).catch(() => {});
+  }
   const participants = msg.parent ? M.participants(msg.parent) : null;
   // `cid` : identifiant choisi par le navigateur, pour qu'il reconnaisse le message qu'il affiche déjà
-  rt.broadcast('message', { ...msg, ...(participants ? { participants } : {}), ...(cid ? { cid } : {}) }, msg.channel);
+  rt.broadcast('message', { ...msg, ...(participants ? { participants } : {}), ...(cid ? { cid } : {}), ...(auto ? { auto } : {}) }, msg.channel);
   if (msg.parent && M.byId.has(msg.parent)) rt.broadcast('update', M.out(M.byId.get(msg.parent)), msg.channel);
   pushMessage(msg, participants);
 }
@@ -196,6 +198,8 @@ route('POST', '/api/messages', async ({ me, body, ctx }) => {
   const cid = /^[\w-]{8,40}$/.test(b.cid || '') ? b.cid : null;
   const key = cid && `${me}|${cid}`;
   if (key && recent.has(key)) return recent.get(key);
+  const twin = cid && alreadySent(me, b);
+  if (twin) return twin;
   const sending = createMessage(me, b, cid);
   if (key) {
     recent.set(key, sending);
@@ -206,6 +210,25 @@ route('POST', '/api/messages', async ({ me, body, ctx }) => {
   ctx.status = 201;
   return msg;
 });
+// Le serveur a redémarré entre l'envoi et son renvoi (mise à jour) : le même chiffré est déjà dans la conversation
+function alreadySent(me, b) {
+  if (!validEnc(b.enc)) return null;
+  const list = (b.parent ? M.replies.get(Number(b.parent)) : M.convo(String(b.channel)).list) || [];
+  for (let i = list.length - 1, n = 0; i >= 0 && n < 1000; i--, n++) if (list[i].user === me && list[i].enc?.iv === b.enc.iv) return list[i];
+  return null;
+}
+// Fichier déposé, pas encore rattaché. Après un redémarrage on ne sait plus qui l'a envoyé, mais son identifiant
+// (96 bits au hasard, donné à son seul auteur) suffit : c'est lui.
+async function pendingFile(me, id) {
+  let f = M.pendingFiles.get(id);
+  if (!f && /^[0-9a-f]{24}$/.test(id) && !M.fileOwner.has(id)) {
+    const stat = await fs.promises.stat(path.join(UPLOAD_DIR, id)).catch(() => null);
+    if (stat?.size && !M.pendingFiles.has(id) && !M.fileOwner.has(id)) M.pendingFiles.set(id, { user: me, size: stat.size, ts: Date.now() });
+    f = M.pendingFiles.get(id);
+  }
+  if (!f || f.user !== me || !f.size || f.claimed) fail(410, 'Fichier introuvable');
+  return { id, size: f.size };
+}
 async function createMessage(me, b, cid) {
   b.channel = str(b.channel, 80);
   if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé');
@@ -213,11 +236,8 @@ async function createMessage(me, b, cid) {
   if (!validParent(b.parent, b.channel)) fail(400, 'Fil introuvable');
   const ids = [...new Set(b.fileId ? [String(b.fileId)] : strings(b.fileIds))];
   if (ids.length > MAX_FILES) fail(400, `${MAX_FILES} fichiers au maximum par message`);
-  const files = ids.map(id => {
-    const f = M.pendingFiles.get(id);
-    if (!f || f.user !== me || !f.size || f.claimed) fail(400, 'Fichier introuvable');
-    return { id, size: f.size };
-  });
+  const files = await Promise.all(ids.map(id => pendingFile(me, id)));
+  if (ids.some(id => !M.pendingFiles.has(id) || M.pendingFiles.get(id).claimed)) fail(410, 'Fichier introuvable');
   const msg = newMessage(me, b);
   if (files.length) msg.file = files[0];
   if (files.length > 1) msg.files = files.slice(1);
@@ -262,11 +282,12 @@ route('POST', '/api/messages/:id/react', async ({ me, params, body }) => {
   const msg = msgOr404(me, params.id);
   const b = await body();
   const emoji = typeof b.emoji === 'string' ? b.emoji : '';
-  const mine = !!msg.reactions?.[emoji]?.includes(me);
+  const has = e => !!msg.reactions && Object.hasOwn(msg.reactions, e);
+  const mine = has(emoji) && msg.reactions[emoji].includes(me);
   if (!mine && !validEmoji(emoji)) fail(400, 'Réaction invalide');
-  if (!mine && !msg.reactions?.[emoji] && Object.keys(msg.reactions || {}).length >= 40) fail(400, 'Trop de réactions différentes sur ce message');
+  if (!mine && !has(emoji) && Object.keys(msg.reactions || {}).length >= 40) fail(400, 'Trop de réactions différentes sur ce message');
   // `only` : retire mes autres votes parmi ces choix (sondage à réponse unique)
-  for (const other of strings(b.only)) if (other !== emoji && msg.reactions?.[other]?.includes(me)) M.toggleReaction(msg, other, me, false);
+  for (const other of strings(b.only)) if (other !== emoji && has(other) && msg.reactions[other].includes(me)) M.toggleReaction(msg, other, me, false);
   M.toggleReaction(msg, emoji, me, typeof b.on === 'boolean' ? b.on : undefined);
   await M.db.write(M.db.S.updateMessage(msg));
   rt.broadcast('update', M.out(msg), msg.channel);
@@ -295,7 +316,7 @@ route('POST', '/api/messages/:id/save', async ({ me, params, body }) => {
     rt.toUser(me, 'saved', { id: msg.id, removed: true });
     return { ok: true };
   }
-  const s = { ts: mine.get(msg.id)?.ts || Date.now(), remindAt: Number(b.remindAt) || null, reminded: false, done: !!b.done };
+  const s = { ts: mine.get(msg.id)?.ts || Date.now(), remindAt: date(b.remindAt), reminded: false, done: !!b.done };
   mine.set(msg.id, s);
   await M.db.write(M.db.S.saveSaved(me, msg.id, s));
   rt.toUser(me, 'saved', savedView(msg.id, s));
@@ -327,7 +348,7 @@ route('POST', '/api/scheduled', async ({ me, body, ctx }) => {
   if (scheduledCount(me) >= 200) fail(400, '200 envois programmés au maximum');
   if (!validParent(b.parent, channel)) fail(400, 'Fil introuvable');
   validAt(Number(b.at));
-  const s = { id: crypto.randomUUID(), user: me, channel, parent: b.parent ? Number(b.parent) : null, enc: cleanEnc(b.enc), mentions: M.cleanMentions(b.mentions), at: Number(b.at), created: Date.now() };
+  const s = { id: crypto.randomUUID(), user: me, channel, parent: b.parent ? Number(b.parent) : null, enc: cleanEnc(b.enc), mentions: M.cleanMentions(b.mentions), at: Math.round(b.at), created: Date.now() };
   M.scheduled.set(s.id, s);
   await M.db.write(M.db.S.saveScheduled(s));
   rt.toUser(me, 'scheduled', { count: scheduledCount(me) });
@@ -339,7 +360,7 @@ route('PATCH', '/api/scheduled/:id', async ({ me, params, body }) => {
   const b = await body();
   if ('enc' in b) { if (!validEnc(b.enc)) fail(400, 'Message non chiffré refusé'); s.enc = cleanEnc(b.enc); }
   if ('mentions' in b) s.mentions = M.cleanMentions(b.mentions);
-  if ('at' in b) { validAt(Number(b.at)); s.at = Number(b.at); s.error = null; }
+  if ('at' in b) { validAt(Number(b.at)); s.at = Math.round(b.at); s.error = null; }
   await M.db.write(M.db.S.saveScheduled(s));
   return scheduledView(s);
 });
@@ -361,9 +382,10 @@ async function sendScheduled(s) {
   if (s.sending) return;
   s.sending = true;
   try {
+    if (!M.active(s.user)) fail(403, 'Ce compte a été désactivé');
     await checkPost(s.user, s.channel);
     if (!validParent(s.parent, s.channel)) fail(400, 'Le fil a été supprimé');
-    await publish(newMessage(s.user, s), { also: [M.db.S.deleteScheduled(s.id)] });
+    await publish(newMessage(s.user, s), { also: [M.db.S.deleteScheduled(s.id)], auto: true });
     M.scheduled.delete(s.id);
     rt.toUser(s.user, 'scheduled', { count: scheduledCount(s.user), sent: s.id });
   } catch (err) {

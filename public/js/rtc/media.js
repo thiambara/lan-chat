@@ -44,7 +44,10 @@ export const Local = {
   stream: null, muted: false, video: null, kind: null, // kind : 'camera' | 'screen' | null
   hooks: null, // { senders(kind) -> RTCRtpSender[], peers() -> n, changed(quoi) }
   async open(hooks) {
+    const ask = this.ask = {};
     const stream = await navigator.mediaDevices.getUserMedia({ audio: mic() });
+    // Appel terminé pendant la demande d'autorisation : le micro ne doit pas rester ouvert
+    if (this.ask !== ask) { stream.getTracks().forEach(t => t.stop()); return null; }
     Object.assign(this, { stream, hooks, muted: false, video: null, kind: null });
     return stream;
   },
@@ -60,13 +63,14 @@ export const Local = {
   async show(kind) {
     if (kind && this.kind === kind) kind = null; // même bouton : on arrête
     let track = null;
+    const { hooks } = this;
     if (kind) {
       try {
         const s = kind === 'camera' ? await navigator.mediaDevices.getUserMedia({ video: cam() })
           : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: false });
         track = s.getVideoTracks()[0];
       } catch (err) { if (kind === 'camera') toast(mediaError(err, 'camera')); return; } // écran : choix annulé
-      if (!this.hooks) return track.stop();
+      if (!hooks || this.hooks !== hooks) return track.stop();
       track.contentHint = kind === 'screen' ? 'detail' : 'motion'; // texte net, ou mouvement fluide
       track.onended = () => { if (this.video === track) this.show(null); }; // bouton « Arrêter le partage » du navigateur
     }
@@ -80,7 +84,7 @@ export const Local = {
   close() {
     if (this.video) { this.video.onended = null; this.video.stop(); }
     this.stream?.getTracks().forEach(t => t.stop());
-    Object.assign(this, { stream: null, video: null, kind: null, hooks: null, muted: false });
+    Object.assign(this, { stream: null, video: null, kind: null, hooks: null, muted: false, ask: null });
     Stage.clear();
   },
   async devices(anchor) {

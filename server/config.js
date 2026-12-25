@@ -34,7 +34,7 @@ module.exports = {
   PAGE_SIZE: 100,
   HUDDLE_MAX: 8,
   SESSION_TTL: 90 * 864e5,       // une session inutilisée pendant 90 jours expire
-  NAME_RE: /^[\w.\-À-ÿ]{2,32}$/,
+  NAME_RE: /^(?=.*[a-z0-9À-ÿ])[\w.\-À-ÿ]{2,32}$/i, // au moins une lettre ou un chiffre
   CHANNEL_RE: /^[a-z0-9][a-z0-9\-_]{0,39}$/,
   EMOJI_NAME_RE: /^[a-z0-9_+-]{2,32}$/,
   // Pseudos impossibles : mots réservés aux mentions, noms internes de JavaScript

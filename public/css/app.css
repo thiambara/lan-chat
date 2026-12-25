@@ -286,7 +286,7 @@ input.switch:disabled { opacity: .45; cursor: default; }
 .s-item .s-emoji .emoji { width: 15px; height: 15px; }
 .s-item.unread { color: var(--side-strong); font-weight: 700; }
 .s-item.unread .s-ic { color: var(--side-strong); }
-.s-item.muted { opacity: .55; }
+.s-item.muted { opacity: .72; }
 .s-item.muted.active { opacity: 1; }
 .s-item.active { background: var(--side-active); color: var(--side-active-text); font-weight: 650; --pres-ring: var(--side-active); --side-muted: var(--side-active-text); --side-strong: var(--side-active-text); }
 .s-item.archived .s-name { text-decoration: line-through; opacity: .7; }
@@ -334,6 +334,7 @@ input.switch:disabled { opacity: .45; cursor: default; }
 .top-back { display: none; }
 .top-title { min-width: 0; display: flex; flex-direction: column; justify-content: center; flex: 0 1 auto; }
 .top-name {
+  min-height: 24px;
   display: flex; align-items: center; gap: 7px; min-width: 0; width: max-content; max-width: 100%; line-height: 1.3;
   font-size: 17px; font-weight: 750; letter-spacing: -.01em; padding: 2px 7px; border-radius: 7px; text-align: left;
 }
@@ -345,7 +346,7 @@ button.top-name:hover { background: var(--bg-2); }
 .top-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .top-topic {
   font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch;
-  padding: 3px 7px; margin-block: -3px; border-radius: 5px; text-align: left;
+  padding: 3px 7px; margin-block: -1px -3px; border-radius: 5px; text-align: left;
 }
 button.top-topic:hover { color: var(--text); background: var(--bg-2); }
 .top-topic.faint { color: var(--faint); opacity: 0; transition: opacity .12s; }

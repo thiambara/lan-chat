@@ -68,7 +68,10 @@ function readJson(req) {
 const isB64 = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max && /^[A-Za-z0-9+/=]+$/.test(s);
 const validEnc = e => !!e && isB64(e.iv, 32) && isB64(e.ct, MAX_JSON);
 const cleanEnc = e => ({ iv: e.iv, ct: e.ct });
-const str = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').trim().slice(0, max);
+// Sans caractère nul ni moitié d'emoji (coupé par la limite de longueur) : PostgreSQL les refuse
+const str = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replaceAll('\0', '').trim().slice(0, max).toWellFormed().replace(/\ufffd$/, '');
+// Date (ms) plausible, ou null : un nombre démesuré ne doit jamais arriver jusqu'à la base
+const date = v => { const n = Math.round(Number(v)); return n > 0 && n < 4102444800000 ? n : null; };
 const arr = v => (Array.isArray(v) ? v : []);
 const strings = v => arr(v).filter(x => typeof x === 'string');
 
@@ -181,4 +184,4 @@ function serveStatic(req, res, pathname, query) {
   return true;
 }
 
-module.exports = { SECURITY_HEADERS, HttpError, fail, json, readJson, isB64, validEnc, cleanEnc, str, arr, strings, route, match, serveStatic, warmup, buildId };
+module.exports = { SECURITY_HEADERS, HttpError, fail, json, readJson, isB64, validEnc, cleanEnc, str, date, arr, strings, route, match, serveStatic, warmup, buildId };

@@ -5,6 +5,7 @@ import { state, bus, isDirect, label } from '../core/state.js';
 import { api, post } from '../core/api.js';
 import { decryptAll } from '../core/keys.js';
 import { pendingIn } from '../core/outbox.js';
+import { withLate, mergeInto } from '../core/late.js';
 import { isLooking } from '../core/presence.js';
 import { MsgList } from './msglist.js';
 import { renderMessage, patchMessage } from './messages.js';
@@ -21,7 +22,12 @@ export async function openThread(id, flashId) {
     return;
   }
   let data;
-  try { data = await api(`/api/thread/${id}`); await decryptAll([data.parent, ...data.replies]); }
+  try {
+    data = await withLate(async () => { const d = await api(`/api/thread/${id}`); await decryptAll([d.parent, ...d.replies]); return d; }, (d, type, v) => {
+      if (type === 'update' && v.id === id) d.parent = v;
+      d.replies = mergeInto(d.replies, type, v, m => m.parent === id);
+    });
+  }
   catch (e) { return toast(e.message); }
   const again = state.thread?.id === id && paneIs('thread', id);
   const next = { id, channel: data.parent.channel, parent: data.parent, replies: data.replies };

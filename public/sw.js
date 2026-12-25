@@ -69,7 +69,7 @@ async function preview(d) {
     const key = d.key ? await crypto.subtle.importKey('raw', await open(await shared(s.priv, d.key.fromPub, 'lanchat-wrap|' + d.ch), d.key.wrapped, d.ch), 'AES-GCM', false, ['decrypt'])
       : await shared(s.priv, d.pub, 'lanchat-dm|' + d.ch);
     const p = JSON.parse(new TextDecoder().decode(await open(key, d.enc, d.ch)));
-    const files = p.files || (p.file ? [p.file] : []);
+    const files = [p.file, ...(p.files || [])].filter(Boolean);
     const text = String(p.text || '').replace(/```[\s\S]*?```/g, '[code]').replace(/\|\|.+?\|\|/g, '[masqué]').replace(/[*_~`>#]/g, '').replace(/\s+/g, ' ').trim();
     return text ? text.slice(0, 180) : p.poll ? `Sondage : ${p.poll.question}` : files[0]?.voice ? 'Message vocal' : files.length > 1 ? `${files.length} fichiers` : files.length ? `Fichier : ${files[0].name || ''}` : p.shared ? 'A transféré un message' : '';
   } catch { return ''; }

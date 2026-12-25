@@ -108,6 +108,9 @@ const core = {
     state.channels.delete(name);
     delete state.cache[name];
     delete state.unread[name];
+    // Un canal recréé sous le même nom aura une autre clé
+    state.chKeys.delete(name);
+    delete state.holders[name];
     bus.emit('channels');
     bus.emit('channel-gone', { name, channel: c });
   },
@@ -132,7 +135,7 @@ const core = {
     if (state.prefs[m.channel]?.hidden) state.prefs[m.channel].hidden = false; // une conversation fermée se rouvre
     const mine = m.user === state.me;
     // Écrire marque la conversation comme lue, sur tous mes appareils
-    if (mine) state.reads[m.parent && !m.broadcast ? 't:' + m.parent : m.channel] = m.id;
+    if (mine) { if (!m.auto) state.reads[m.parent && !m.broadcast ? 't:' + m.parent : m.channel] = m.id; } // (sauf un envoi programmé)
     // Ce qui est sous les yeux n'est pas compté comme non lu
     else if (!state.reading(m)) {
       if ((!m.parent || m.broadcast) && isMember(m.channel)) {

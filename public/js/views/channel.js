@@ -7,6 +7,7 @@ import { state, bus, isDm, isGroup, isDirect, isSelf, dmOther, dmId, channel, is
 import { api, post } from '../core/api.js';
 import { decryptAll, ensureChannelKey, hasKey } from '../core/keys.js';
 import { pendingIn } from '../core/outbox.js';
+import { withLate, mergeInto } from '../core/late.js';
 import { Offline } from '../core/offline.js';
 import { isLooking } from '../core/presence.js';
 import { go } from '../core/router.js';
@@ -165,12 +166,15 @@ function introEl(ch) {
 
 // ---------- Chargement ----------
 const url = (ch, q) => `/api/messages?channel=${encodeURIComponent(ch)}${q ? '&' + q : ''}`;
-async function fetchPage(ch, q = '') {
+const fetchPage = (ch, q = '') => withLate(async () => {
   const data = await api(url(ch, q));
   if (!q) Offline.saveConvo(ch, structuredClone(data));
   await decryptAll(data.messages);
   return data;
-}
+}, (data, type, v) => {
+  if (v.channel !== ch) return;
+  data.messages = mergeInto(data.messages, type, v, m => !q.startsWith('before') && !data.hasNewer && (!m.parent || m.broadcast));
+});
 // Ouvre une conversation : au dernier message, sur un message précis (lien, recherche) ou à une date
 export async function openChannel(ch, msgId = null) {
   const c = channel(ch);
@@ -424,6 +428,8 @@ bus.on('typing', renderTyping);
 setInterval(renderTyping, 1500);
 // Le sujet, les membres ou l'archivage du canal ont changé
 bus.on('channel-changed', name => { if (visibleConvo(name)) { renderTop(); renderBanners(); renderFoot(); repaint(); } });
+// Première connexion après un affichage hors ligne : c'est maintenant qu'on sait si le canal a une clé
+bus.on('hello', () => { const { view, ch } = state.route; if (view === 'channel' && !isDm(ch) && isMember(ch)) ensureChannelKey(ch).then(renderBanners).catch(() => {}); });
 bus.on('active', on => { if (on) markRead(); });
 addEventListener('focus', () => markRead());
 // Quand on quitte la conversation, la ligne « Nouveaux » a fait son office

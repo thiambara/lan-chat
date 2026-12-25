@@ -147,10 +147,69 @@ test('plusieurs fichiers par message, accès contrôlé, fichiers retirés avec 
   assert.equal((await (await get(ids[1], 'moussa')).arrayBuffer()).byteLength, 5000);
   assert.equal((await get(ids[1], 'fatou')).status, 404);
   // Le fichier de quelqu'un d'autre ne peut pas être rattaché
-  assert.equal((await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc(), fileId: await up('moussa') } })).status, 400);
+  assert.equal((await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc(), fileId: await up('moussa') } })).status, 410);
   await call('DELETE', `/api/messages/${m.data.id}`, { token: T.awa });
   await wait(100);
   assert.ok(!fs.existsSync(path.join(DATA, 'uploads', ids[1])));
+});
+
+test('clé de canal : qui l’a déjà ne peut pas en créer une seconde sans le savoir', async () => {
+  await call('POST', '/api/channels', { token: T.awa, body: { name: 'une-cle' } });
+  const post = keys => call('POST', '/api/keys', { token: T.awa, body: { channel: 'une-cle', keys } });
+  const first = enc();
+  assert.equal((await post({ awa: first })).status, 200);
+  assert.equal((await post({ awa: enc() })).status, 409); // deuxième onglet : il doit reprendre la première
+  assert.equal((await post({ moussa: enc() })).status, 200); // la partager reste permis
+  assert.deepEqual((await call('GET', '/api/keys', { token: T.awa })).data.mine['une-cle'].wrapped, first);
+});
+
+test('valeurs démesurées ou mal formées : jamais enregistrées', async () => {
+  const m = (await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc() } })).data;
+  for (const id of [2 ** 60, 1e300, m.id + .5]) {
+    const r = await call('POST', '/api/read', { token: T.awa, body: { key: 'general', id, force: true } });
+    assert.equal(r.data.id, m.id);
+  }
+  assert.equal((await call('POST', `/api/messages/${m.id}/save`, { token: T.awa, body: { remindAt: 2 ** 60 } })).data.remindAt, null);
+  await call('POST', `/api/messages/${m.id}/save`, { token: T.awa, body: { on: false } });
+  const me = (await call('PATCH', '/api/me', { token: T.awa, body: { displayName: 'a'.repeat(59) + '😀', title: 'x\0y' } })).data;
+  assert.equal(me.displayName, 'a'.repeat(59));
+  assert.equal(me.title, 'xy');
+  await call('PATCH', '/api/me', { token: T.awa, body: { displayName: '', title: '' } });
+  assert.equal((await register('..')).status, 400);
+  assert.equal((await call('POST', `/api/messages/${m.id}/react`, { token: T.awa, body: { emoji: 'constructor' } })).status, 400);
+  assert.equal((await call('POST', '/api/channels/general/members', { token: T.awa, body: { remove: ['moussa'] } })).status, 400);
+});
+
+test('force brute : une rafale de tentatives simultanées est arrêtée aussi', async () => {
+  await register('cible');
+  const tries = await Promise.all(Array.from({ length: 40 }, () => call('POST', '/api/login', { body: { name: 'cible', authKey: b64(32) } })));
+  assert.ok(tries.filter(r => r.status === 401).length <= 5);
+  assert.ok(tries.some(r => r.status === 429));
+});
+
+test('envoi programmé : ne marque pas la conversation comme lue, ne part pas d’un compte désactivé', async () => {
+  const ch = '@awa|moussa';
+  await register('partie');
+  const later = (token, channel) => call('POST', '/api/scheduled', { token, body: { channel, enc: enc(), at: Date.now() + 60e3 } }).then(r => r.data.id);
+  const id = await later(T.awa, ch), lost = await later(T.partie, 'general');
+  await call('POST', '/api/messages', { token: T.moussa, body: { channel: ch, enc: enc() } });
+  await call('POST', `/api/scheduled/${id}/send`, { token: T.awa });
+  const s = await listen(T.awa, 'prog');
+  assert.equal(s.hello().unread[ch].count, 1);
+  s.close();
+  assert.equal((await call('GET', `/api/scheduled`, { token: T.partie })).data.items[0].id, lost);
+});
+
+test('appel de groupe : une personne retirée du canal sort de l’appel', async () => {
+  await call('POST', '/api/channels', { token: T.awa, body: { name: 'reunion', private: true, members: ['moussa'] } });
+  const a = await listen(T.awa, 'ra'), b = await listen(T.moussa, 'rb');
+  for (const [u, d] of [['awa', 'ra'], ['moussa', 'rb']]) assert.equal((await call('POST', '/api/huddle/join', { token: T[u], body: { channel: 'reunion', deviceId: d } })).status, 200);
+  await call('POST', '/api/channels/reunion/members', { token: T.awa, body: { remove: ['moussa'] } });
+  assert.deepEqual((await a.next('huddle', 3)).room.members.map(m => m.user), ['awa']);
+  assert.equal((await b.next('channel-gone')).name, 'reunion');
+  await call('PATCH', '/api/channels/reunion', { token: T.awa, body: { archived: true } });
+  assert.equal((await a.next('huddle', 4)).room, null);
+  a.close(); b.close();
 });
 
 test('sessions : liste, fermeture à distance, changement de mot de passe', async () => {
@@ -343,6 +402,9 @@ test('tableau de bord et suppression d’un canal', async () => {
 test('arrêt propre puis redémarrage : rien n’est perdu, les flux sont fermés, les vieux éphémères expirent', async () => {
   const s = await listen(T.awa, 'z');
   const last = (await call('POST', '/api/messages', { token: T.awa, body: { channel: '@awa|awa', enc: enc() } })).data;
+  const body = { channel: 'general', enc: enc(), cid: 'renvoi-apres-maj' };
+  const sent = (await call('POST', '/api/messages', { token: T.awa, body })).data;
+  const { fileId } = (await call('POST', '/api/upload', { token: T.awa, raw: Buffer.from('fichier chiffré') })).data;
   const before = (await call('GET', '/api/messages?channel=general', { token: T.awa })).data;
   assert.equal(await halt(), 0);
   assert.ok(s.closed);
@@ -353,6 +415,11 @@ test('arrêt propre puis redémarrage : rien n’est perdu, les flux sont fermé
   db.close();
   await boot();
   assert.deepEqual((await call('GET', '/api/messages?channel=general', { token: T.awa })).data, before);
+  // Pendant une mise à jour : le même message renvoyé n'est pas publié deux fois, un fichier déjà déposé reste utilisable
+  assert.equal((await call('POST', '/api/messages', { token: T.awa, body })).data.id, sent.id);
+  const withFile = await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc(), fileIds: [fileId] } });
+  assert.equal(withFile.status, 201);
+  assert.equal((await call('POST', '/api/messages', { token: T.awa, body: { channel: 'general', enc: enc(), fileIds: [fileId] } })).status, 410);
   const again = await listen(T.awa, 'z2');
   assert.equal(again.hello().emojis[0].name, 'thieb');
   assert.equal(again.hello().retention['@awa|awa'], 3600e3);

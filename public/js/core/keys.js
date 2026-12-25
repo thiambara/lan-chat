@@ -36,8 +36,15 @@ export async function keyFor(ch) {
 export const hasKey = ch => isDm(ch) ? state.users.has(dmOther(ch)) : state.chKeys.has(ch);
 
 // Le premier membre qui ouvre un canal sans clé la crée et la chiffre pour tous ceux qui doivent la recevoir.
-export async function ensureChannelKey(ch) {
-  if (isDm(ch) || state.chKeys.has(ch) || (state.holders[ch] || []).length || !channel(ch)) return;
+// Une seule création à la fois par canal, et jamais d'après une copie hors ligne : une seconde clé rendrait
+// illisibles les messages chiffrés avec elle.
+const creating = new Map();
+export function ensureChannelKey(ch) {
+  if (isDm(ch) || state.stale || state.chKeys.has(ch) || (state.holders[ch] || []).length || !channel(ch)) return creating.get(ch) || Promise.resolve();
+  if (!creating.has(ch)) creating.set(ch, createKey(ch).finally(() => creating.delete(ch)));
+  return creating.get(ch);
+}
+async function createKey(ch) {
   const ck = await E2E.newChannelKey();
   const keys = {};
   const targets = audience(ch);
@@ -47,7 +54,7 @@ export async function ensureChannelKey(ch) {
     const r = await post('/api/keys', { channel: ch, keys });
     state.chKeys.set(ch, ck);
     state.holders[ch] = r.holders;
-  } catch { (await reloadKeys()).forEach(c => bus.emit('key', c)); } // quelqu'un l'a créée en même temps : on récupère la sienne
+  } catch { (await reloadKeys()).forEach(c => bus.emit('key', c)); } // créée en même temps par quelqu'un, ou par un autre onglet : on récupère celle-là
 }
 
 // Partage les clés qu'on détient avec ceux qui ne les ont pas encore (nouveaux comptes, nouveaux membres).
@@ -65,6 +72,19 @@ async function shareMissing() {
   }
 }
 
+// Le contenu déchiffré vient du navigateur de l'auteur : chaque champ est remis au type attendu, pour qu'un message
+// mal formé (client modifié, robot) ne casse pas l'affichage des autres.
+const txt = v => (typeof v === 'string' ? v : '');
+const num = v => (Number.isFinite(v) && v > 0 ? v : 0);
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+const CLEAN = {
+  file: f => ({ name: txt(f.name), type: txt(f.type), size: num(f.size), iv: txt(f.iv), ...(num(f.w) && num(f.h) ? { w: num(f.w), h: num(f.h) } : {}), ...(f.blur ? { blur: txt(f.blur) } : {}),
+    ...(obj(f.voice) ? { voice: { duration: num(f.voice.duration), peaks: Array.isArray(f.voice.peaks) ? f.voice.peaks.slice(0, 100).map(num) : [] } } : {}) }),
+  call: c => ({ ...c, kind: txt(c.kind), status: txt(c.status), duration: num(c.duration) }),
+  shared: s => ({ ...s, user: txt(s.user), text: txt(s.text), ts: num(s.ts), id: num(s.id), ch: txt(s.ch), where: txt(s.where) }),
+  poll: p => ({ ...p, question: txt(p.question), options: (Array.isArray(p.options) ? p.options : []).map(txt) }),
+};
+
 // Déchiffre un message reçu du serveur (en place). Les anciens messages d'avant le chiffrement sont marqués `legacy`.
 export async function decryptMsg(m) {
   if (!m) return m;
@@ -73,10 +93,10 @@ export async function decryptMsg(m) {
     const key = await keyFor(m.channel);
     if (!key) throw new Error('clé manquante');
     const p = await E2E.decryptPayload(key, m.enc, m.channel);
-    m.text = p.text || '';
+    m.text = txt(p.text);
     // Pièces jointes : le serveur ne connaît que leur identifiant et leur taille, le reste est dans le message chiffré
-    if (m.file) m.atts = [m.file, ...(m.files || [])].map((f, i) => ({ ...f, ...(i ? p.files?.[i - 1] : p.file), id: f.id, e2e: true }));
-    for (const k of ['call', 'shared', 'poll']) if (p[k]) m[k] = p[k];
+    if (m.file) m.atts = [m.file, ...(m.files || [])].map((f, i) => ({ ...f, ...CLEAN.file(obj(i ? p.files?.[i - 1] : p.file) || {}), id: f.id, e2e: true }));
+    for (const k of ['call', 'shared', 'poll']) if (obj(p[k])) m[k] = CLEAN[k](p[k]);
     m.locked = false;
   } catch { m.text = ''; m.locked = true; }
   return m;
@@ -91,6 +111,7 @@ export const decryptAll = list => Promise.all(list.map(decryptMsg));
 // secondes, partagée par un membre connecté. On l'attend un peu plutôt que d'échouer tout de suite.
 export async function waitForKey(ch, ms = 8000) {
   if (isDm(ch) || state.chKeys.has(ch)) return;
+  await ensureChannelKey(ch).catch(() => {});
   const end = Date.now() + ms;
   while (!state.chKeys.has(ch) && Date.now() < end) {
     await new Promise(r => setTimeout(r, 700));

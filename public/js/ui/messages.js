@@ -152,6 +152,15 @@ export const isCont = (m, prev, opts = {}) => !!prev && !opts.card && !opts.isPa
   && !m.broadcast && !prev.call && !m.call && !m.pinned && !prev.shared;
 // opts : { inThread, isParent, card }
 export function renderMessage(m, cont, opts = {}) {
+  try { return buildMessage(m, cont, opts); }
+  catch (err) { // un message impossible à afficher ne doit pas cacher les autres
+    console.error('Message illisible', m.id, err);
+    const el = buildMessage({ id: m.id, cid: m.cid, channel: m.channel, user: m.user, ts: m.ts, parent: m.parent, text: '', locked: true }, cont, opts);
+    el._msg = m;
+    return el;
+  }
+}
+function buildMessage(m, cont, opts) {
   const st = statusOf(m.user);
   const el = document.createElement('div');
   el.className = 'msg' + (cont ? ' cont' : '') + (m.user === state.me ? ' own' : '') + (mentionsMe(m) && !isDirect(m.channel) ? ' mentioned' : '') + (m.pinned ? ' pinned' : '')

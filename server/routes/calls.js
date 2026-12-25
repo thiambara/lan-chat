@@ -67,6 +67,11 @@ function leaveRoom(ch, user, deviceId) {
   announce(ch);
   return true;
 }
+// Sort des personnes de l'appel d'un canal (retirées, parties), ou tout le monde (canal archivé ou supprimé)
+function evict(ch, users = null) {
+  const r = rooms.get(ch);
+  for (const [user, m] of r ? [...r.members] : []) if (!users || users.includes(user)) leaveRoom(ch, user, m.deviceId);
+}
 const roomsFor = user => [...rooms.keys()].filter(ch => M.canSee(user, ch)).map(roomOut);
 // Le son passe directement entre navigateurs : une micro-coupure du flux ne doit pas sortir quelqu'un de l'appel.
 // On lui laisse quelques secondes pour revenir.
@@ -120,4 +125,4 @@ route('POST', '/api/huddle/:action', async ({ me, params, body }) => {
   return { ok: true };
 });
 
-module.exports = { roomsFor, ringingFor, dropDevice, deviceBack };
+module.exports = { evict, roomsFor, ringingFor, dropDevice, deviceBack };

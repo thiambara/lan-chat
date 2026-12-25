@@ -88,10 +88,11 @@ export const Call = (() => {
     render();
     try {
       await openLocal(c);
-      if (call !== c) return call || Local.close();
+      if (call !== c) return;
       if (camera) await Local.show('camera');
       if (call !== c) return;
       c.pc = await makePc(c);
+      if (call !== c) return c.pc.close();
       Local.stream.getTracks().forEach(t => c.pc.addTrack(t, Local.stream));
       c.videoTx = c.pc.addTransceiver('video', { direction: 'sendrecv' }); // caméra ou écran
       await Local.attach(c.videoTx.sender);
@@ -104,8 +105,9 @@ export const Call = (() => {
       Tones.ringback();
       c.timeout = setTimeout(() => { if (call === c && c.state === 'calling') { signal(peer, 'cancel', c.id).catch(() => {}); end('missed'); } }, RING_TIMEOUT);
     } catch (err) {
+      if (call !== c) return;
       toast(mediaError(err));
-      if (call === c) cleanup();
+      cleanup();
     }
   }
 
@@ -121,9 +123,11 @@ export const Call = (() => {
     render();
     try {
       await openLocal(c);
+      if (call !== c) return;
       if (camera) await Local.show('camera');
       if (call !== c) return;
       c.pc = await makePc(c);
+      if (call !== c) return c.pc.close();
       Local.stream.getTracks().forEach(t => c.pc.addTrack(t, Local.stream));
       await c.pc.setRemoteDescription(await decSdp(c.peer, c.offerEnc, c.id));
       c.videoTx = c.pc.getTransceivers().find(t => t.receiver.track?.kind === 'video');
@@ -133,9 +137,10 @@ export const Call = (() => {
       if (call !== c) return;
       await signal(c.peer, 'answer', c.id, { enc: await encSdp(c.peer, c.pc.localDescription, c.id) });
     } catch (err) {
+      if (call !== c) return;
       toast(mediaError(err));
       signal(c.peer, 'decline', c.id).catch(() => {});
-      if (call === c) cleanup();
+      cleanup();
     }
   }
   function decline() {

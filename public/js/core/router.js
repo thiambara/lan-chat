@@ -5,10 +5,11 @@ import { store } from '../lib/store.js';
 
 export const VIEWS = ['unreads', 'threads', 'activity', 'later', 'drafts', 'files', 'browse', 'search', 'people'];
 
+const decode = s => { try { return decodeURIComponent(s); } catch { return s; } }; // adresse abîmée : prise telle quelle
 export function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/');
-  if (parts[0] === 'c' && parts[1]) return { view: 'channel', ch: decodeURIComponent(parts[1]), msg: Number(parts[2]) || null };
-  if (VIEWS.includes(parts[0])) return { view: parts[0], q: parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : '' };
+  if (parts[0] === 'c' && parts[1]) return { view: 'channel', ch: decode(parts[1]), msg: Number(parts[2]) || null };
+  if (VIEWS.includes(parts[0])) return { view: parts[0], q: parts[1] ? decode(parts.slice(1).join('/')) : '' };
   return null;
 }
 export const hrefOf = r => r.view === 'channel'

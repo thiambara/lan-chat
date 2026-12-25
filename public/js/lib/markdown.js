@@ -26,7 +26,7 @@ function lexer(lang) {
   return re;
 }
 export function highlight(code, lang = '') {
-  if (PLAIN.test(lang)) return esc(code);
+  if (PLAIN.test(lang) || code.length > 20000) return esc(code); // très long : sans couleurs, pour rester fluide
   if (/^(diff|patch)$/i.test(lang)) {
     return code.split('\n').map(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l) ? `<span class="t-${l[0] === '+' ? 'add' : 'del'}">${esc(l)}</span>` : /^@@/.test(l) ? `<span class="t-fn">${esc(l)}</span>` : esc(l)).join('\n');
   }
@@ -106,11 +106,13 @@ function listItem({ depth, text }, st) {
 const URL_RE = /https?:\/\/[^\s<>"`]+/g;
 // Une ponctuation finale ne fait pas partie du lien ; une parenthèse fermante, seulement si elle y est ouverte
 function trimUrl(u) {
-  for (;;) {
-    const c = u.at(-1);
-    if (/[.,;:!?'»”*_~|\]}]/.test(c) || (c === ')' && u.split('(').length <= u.split(')').length - 1)) u = u.slice(0, -1);
-    else return u;
+  let end = u.length, extra = u.split(')').length - u.split('(').length; // parenthèses fermantes en trop
+  for (; end; end--) {
+    const c = u[end - 1];
+    if (c === ')' && extra > 0) extra--;
+    else if (!/[.,;:!?'»”*_~|\]}]/.test(c)) break;
   }
+  return u.slice(0, end);
 }
 const link = (href, label) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
 function inline(t) {
@@ -128,7 +130,7 @@ function inline(t) {
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?;:)])/g, '$1<b>$2</b>')
       .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?;:)])/g, '$1<i>$2</i>')
       .replace(/(^|[\s(])~([^~\n]+)~(?=$|[\s.,!?;:)])/g, '$1<s>$2</s>')
-      .replace(/(^|[\s(>])@([\w.\-À-ÿ]+)/g, (m, sp, n) => {
+      .replace(/(^|[\s(>])@([\w.\-À-ÿ]{1,60})/g, (m, sp, n) => {
         if (['tous', 'here', 'channel'].includes(n.toLowerCase())) return `${sp}<span class="mention all">@${n}</span>`;
         // « @awa. » en fin de phrase : le point n'est pas dans le pseudo
         let tail = '';
@@ -159,8 +161,8 @@ export const isEmojiOnly = t => {
     /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u.test(left);
 };
 // Texte brut d'un message, pour les aperçus (notifications, liste des fils, recherche)
-export const plainPreview = (t, n = 140) => String(t || '').replace(/```[\s\S]*?```/g, '[code]').replace(/\|\|[^\n]+?\|\|/g, '▒▒▒')
-  .replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1').replace(/^\s*[-*•]\s+\[[ xX]\]\s+/gm, '☐ ').replace(/[*_~`>]/g, '')
+export const plainPreview = (t, n = 140) => String(t || '').replace(/```[\s\S]*?```/g, '[code]').slice(0, 4000).replace(/\|\|[^\n]+?\|\|/g, '▒▒▒')
+  .replace(/\[([^\]\n]{1,200})\]\(https?:[^)\s]+\)/g, '$1').replace(/^\s*[-*•]\s+\[[ xX]\]\s+/gm, '☐ ').replace(/[*_~`>]/g, '')
   .replace(/@([\w.\-À-ÿ]+)/g, (m, u) => (resolve.user(u) ? '@' + resolve.user(u) : m)).replace(/\s+/g, ' ').trim().slice(0, n);
 // Personnes mentionnées dans un texte (envoyées au serveur pour les notifications)
 export function extractMentions(text, known) {
@@ -173,12 +175,12 @@ export function extractMentions(text, known) {
   }
   return [...out];
 }
-// Coche ou décoche la n-ième case d'un texte
+// Coche ou décoche la n-ième case d'un texte (mêmes règles que renderText : ce qui est dans un bloc de code ne compte pas)
 export function toggleTask(text, index) {
-  let i = -1, fence = false;
-  return text.split('\n').map(line => {
-    if (/^\s*```/.test(line)) fence = !fence;
-    if (fence || !/^\s*[-*•]\s+\[[ xX]\]\s+/.test(line) || ++i !== index) return line;
+  let i = -1;
+  const parts = text.split('```');
+  return parts.map((part, k) => (k % 2 === 1 && k < parts.length - 1 ? part : part.split('\n').map((line, n) => {
+    if ((k && !n) || !/^\s*([-*•]|\d+[.)])\s+\[[ xX]\]\s+/.test(line) || ++i !== index) return line;
     return line.replace(/\[([ xX])\]/, (_, c) => (c === ' ' ? '[x]' : '[ ]'));
-  }).join('\n');
+  }).join('\n'))).join('```');
 }

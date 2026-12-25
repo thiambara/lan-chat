@@ -101,8 +101,9 @@ export const Huddle = (() => {
           render();
         },
       });
-      if (hd !== h) return Local.close();
+      if (hd !== h) return;
       const { room } = await post('join', { channel });
+      if (hd !== h) return post('leave', { channel }).catch(() => {}); // raccroché entre-temps
       rooms[channel] = room;
       Object.assign(h, { roomId: room.id, startedAt: room.startedAt, joining: false });
       h.stopLevel = watchLevel(Local.stream, on => { h.speaking = on && !Local.muted; Stage.speaking('', h.speaking); render(); });
@@ -110,7 +111,7 @@ export const Huddle = (() => {
       const others = room.members.filter(m => m.user !== state.me);
       if (!others.length && room.startedBy === state.me) postTrace(channel, { kind: 'group', status: 'started' });
       for (const m of others) offerTo(m.user, m.deviceId).catch(() => toast(`Impossible de joindre ${nameOf(m.user)}`));
-    } catch (err) { toast(mediaError(err)); teardown(); }
+    } catch (err) { if (hd !== h) return; toast(mediaError(err)); teardown(); }
     render();
     bus.emit('rooms');
   }
@@ -193,6 +194,13 @@ export const Huddle = (() => {
     } catch (err) { console.warn('Signal d’appel de groupe ignoré :', err.message); }
     render();
   }
+
+  // Retiré du canal, ou canal supprimé : on n'y est plus, l'appel non plus
+  bus.on('channel-gone', ({ name }) => {
+    delete rooms[name];
+    if (hd?.channel === name) { toast('Appel terminé : tu n’as plus accès à cette conversation'); teardown(); }
+    bus.emit('rooms');
+  });
 
   // ---------- Interface ----------
   const ui = document.createElement('div');

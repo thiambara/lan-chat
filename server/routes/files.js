@@ -64,14 +64,14 @@ async function serve({ req, res, url, me, params }) {
   return false;
 }
 
-// Ménage : fichiers envoyés mais jamais rattachés à un message (envoi interrompu), après une heure
+// Ménage : fichiers envoyés mais jamais rattachés à un message (envoi interrompu), après six heures
 async function cleanOrphans() {
   for (const [id, f] of M.pendingFiles) if (Date.now() - f.ts > 6 * 3600e3) M.pendingFiles.delete(id);
   for (const f of await fsp.readdir(UPLOAD_DIR)) {
     if (M.fileOwner.has(f) || M.pendingFiles.has(f)) continue;
     const p = path.join(UPLOAD_DIR, f);
     const stat = await fsp.stat(p).catch(() => null);
-    if (stat && Date.now() - stat.mtimeMs > 3600e3 && !M.fileOwner.has(f)) await fsp.rm(p, { force: true });
+    if (stat && Date.now() - stat.mtimeMs > 6 * 3600e3 && !M.fileOwner.has(f)) await fsp.rm(p, { force: true });
   }
 }
 

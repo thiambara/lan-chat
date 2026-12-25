@@ -53,6 +53,12 @@ async function attempt(m) {
     return known;
   } catch (err) {
     if (!pending.has(m.cid)) return m.settled || null; // l'événement temps réel est arrivé avant la réponse
+    // Le serveur n'a plus les fichiers (message resté trop longtemps en attente) : on les renvoie, une fois
+    if (err.status === 410 && m.uploads?.length && !m.again) {
+      m.again = true; m.body = null;
+      m.uploads.forEach(u => u.reset());
+      return attempt(m);
+    }
     m.failed = err.retry ? 'waiting' : 'error';
     m.error = err.message;
     if (!err.retry) { m.body && save(); }

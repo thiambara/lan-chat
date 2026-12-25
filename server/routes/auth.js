@@ -72,6 +72,8 @@ function checkThrottle(req, name) {
   const until = Math.max(0, ...keysOf(req, name).map(([k]) => failures.get(k)?.until || 0));
   if (until > Date.now()) fail(429, `Trop de tentatives, réessaie dans ${Math.ceil((until - Date.now()) / 1000)} s`);
 }
+// Compté AVANT de vérifier le mot de passe (calcul asynchrone), effacé en cas de succès : une rafale de tentatives
+// simultanées ne passe pas sous la limite.
 function recordFailure(req, name) {
   for (const [k, max] of keysOf(req, name)) {
     const f = failures.get(k) || { count: 0, until: 0 };
@@ -127,7 +129,12 @@ route('POST', '/api/register', async ({ req, body, ctx }) => {
     const last = M.convo(c.name).last;
     if (last) { (M.reads[name] = M.reads[name] || Object.create(null))[c.name] = last; ops.push(M.db.S.saveRead(name, c.name, last)); }
   }
-  await M.db.batch(ops);
+  try { await M.db.batch(ops); }
+  catch (err) { // rien n'est enregistré : le pseudo reste libre
+    delete M.users[name]; delete M.reads[name];
+    for (const set of M.members.values()) set.delete(name);
+    throw err;
+  }
   clearFailures(req, 'inscription');
   rt.broadcast('user', M.userView(name));
   for (const c of M.channels.values()) if (M.members.get(c.name).has(name)) rt.broadcast('channel', M.channelView(c), c.name);
@@ -139,10 +146,11 @@ route('POST', '/api/login', async ({ req, body }) => {
   const b = await body();
   const name = findName(b.name) || str(b.name, 64);
   checkThrottle(req, name);
+  recordFailure(req, name);
   const u = M.users[name];
   // Même durée de calcul que le compte existe ou non
   const ok = await checkAuthKey(b.authKey, u?.authSalt || DUMMY.salt, u?.authHash || DUMMY.hash);
-  if (!u || !ok) { recordFailure(req, name); fail(401, 'Pseudo ou mot de passe incorrect'); }
+  if (!u || !ok) fail(401, 'Pseudo ou mot de passe incorrect');
   if (u.deactivated) fail(403, 'Ce compte a été désactivé. Contacte une personne qui administre le chat.');
   clearFailures(req, name);
   u.lastSeen = Date.now();
@@ -173,7 +181,8 @@ route('DELETE', '/api/sessions/:id', async ({ me, session, params }) => {
 // ---------- Mot de passe et clé de récupération ----------
 async function confirmPassword(req, me, authKey) {
   checkThrottle(req, me);
-  if (!await checkAuthKey(authKey, M.users[me].authSalt, M.users[me].authHash)) { recordFailure(req, me); fail(403, 'Mot de passe actuel incorrect'); }
+  recordFailure(req, me);
+  if (!await checkAuthKey(authKey, M.users[me].authSalt, M.users[me].authHash)) fail(403, 'Mot de passe actuel incorrect');
   clearFailures(req, me);
 }
 // Rend la clé privée (chiffrée) à son propriétaire, une fois le mot de passe vérifié : le navigateur la re-chiffre lui-même
@@ -213,9 +222,11 @@ route('POST', '/api/me/recovery', async ({ req, me, body }) => {
 async function checkRecovery(req, b) {
   const name = findName(b.name) || str(b.name, 64);
   checkThrottle(req, name);
+  recordFailure(req, name);
   const r = M.users[name]?.recovery;
   const ok = await checkAuthKey(b.recoveryKey, r?.authSalt || DUMMY.salt, r?.authHash || DUMMY.hash);
-  if (!r || !ok) { recordFailure(req, name); fail(401, 'Clé de récupération incorrecte, ou aucune n\'a été créée pour ce compte'); }
+  if (!r || !ok) fail(401, 'Clé de récupération incorrecte, ou aucune n\'a été créée pour ce compte');
+  clearFailures(req, name);
   if (!M.active(name)) fail(403, 'Ce compte a été désactivé. Contacte une personne qui administre le chat.');
   return name;
 }
