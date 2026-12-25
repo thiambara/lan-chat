@@ -1,21 +1,26 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="booting">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#10302a">
+<meta name="theme-color" content="#0f2f28">
 <title>LAN Chat</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LAN Chat">
+<meta name="description" content="Le chat d’équipe chiffré de bout en bout, sur votre propre serveur.">
 <link rel="preload" href="/fonts/next.woff2" as="font" type="font/woff2" crossorigin>
 <script>
   // Appliqué avant le premier rendu, pour éviter un flash de thème
   try {
-    const t = localStorage.getItem('lanchat:theme'), s = localStorage.getItem('lanchat:side'), d = localStorage.getItem('lanchat:density');
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    const t = localStorage.getItem('lanchat:theme'), s = localStorage.getItem('lanchat:side'), d = localStorage.getItem('lanchat:density'), z = localStorage.getItem('lanchat:textsize');
+    document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.side = s || 'foret';
     if (d) document.documentElement.dataset.density = d;
+    if (z) document.documentElement.dataset.textsize = z;
   } catch {}
 </script>
 <!--ASSETS-->
@@ -94,6 +99,20 @@
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
     <symbol id="i-mark-unread" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 0 1 14.5 4.4"/><circle cx="19" cy="5" r="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 18 9 6l5 12M5.8 14h6.4M16 18v-5a2.5 2.5 0 0 1 5 0v5M16 15.5h5"/></symbol>
+    <symbol id="i-check-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 21v-6h6M8 8h8M8 12h4"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="m15 11 6-3.5v9L15 13"/></symbol>
+    <symbol id="i-video-off" viewBox="0 0 24 24"><path d="M10 6h2a3 3 0 0 1 3 3v2l6-3.5v9M15 15a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 2-2.8M2 2l20 20"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M12 2.5V6"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.6 5.2 3 13v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5l-2.6-7.8A2 2 0 0 0 16.5 4h-9a2 2 0 0 0-1.9 1.2z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></symbol>
   </defs>
 </svg>
 
@@ -101,11 +120,11 @@
   <aside class="side" id="side" aria-label="Navigation">
     <header class="side-head">
       <button class="ws-btn" id="wsBtn" type="button" aria-haspopup="menu">
-        <span class="ws-name" id="wsName">LAN Chat</span><svg class="ic sm" aria-hidden="true"><use href="#i-chev-down"/></svg>
+        <span class="ws-mark" id="wsMark"></span><span class="ws-name" id="wsName">LAN Chat</span><svg class="ic sm" aria-hidden="true"><use href="#i-chev-down"/></svg>
       </button>
       <button class="side-ic" id="newMsgBtn" type="button" aria-label="Nouveau message" title="Nouveau message"><svg class="ic" aria-hidden="true"><use href="#i-compose"/></svg></button>
     </header>
-    <button class="jump" id="jumpBtn" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><span>Aller à…</span><kbd id="jumpKbd">⌘K</kbd></button>
+    <button class="jump" id="jumpBtn" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><span>Aller à</span><kbd id="jumpKbd">⌘K</kbd></button>
     <nav class="side-nav" id="sideNav"></nav>
     <button class="me-btn" id="meBtn" type="button" aria-haspopup="menu"></button>
   </aside>
@@ -114,7 +133,9 @@
     <div class="offline" id="offline" hidden role="status">Connexion perdue. Reconnexion…</div>
     <header class="top" id="top"></header>
     <div class="banners" id="banners"></div>
-    <div class="msgs" id="msgs" tabindex="-1"></div>
+    <div class="ub" id="ub"></div>
+    <div class="msgs" id="msgs" tabindex="-1" role="log" aria-label="Messages"></div>
+    <div class="view" id="view" tabindex="-1" hidden></div>
     <button class="newpill" id="newPill" type="button" hidden></button>
     <div class="composer-host" id="mainComposer"></div>
     <div class="drop" aria-hidden="true"><div><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Déposer pour envoyer</span></div></div>

@@ -44,7 +44,7 @@ export function menu(anchor, items, opts = {}) {
     if (it.section) { el.insertAdjacentHTML('beforeend', `<div class="mi-label">${esc(it.section)}</div>`); continue; }
     if (it.html) { el.appendChild(typeof it.html === 'string' ? h(it.html) : it.html); continue; }
     const b = h(`<button type="button" class="mi${it.danger ? ' danger' : ''}" role="menuitem">
-      ${it.emoji ? `<span class="em">${it.emoji}</span>` : it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}${it.sub ? icon('chev-right', 'sm') : ''}</button>`);
+      ${it.emoji ? `<span class="em">${it.emoji}</span>` : it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.hint ? `<small${it.hint.length === 1 ? " class=\"key\"" : ""}>${esc(it.hint)}</small>` : ''}${it.sub ? icon('chev-right', 'sm') : ''}</button>`);
     b.dataset.i = runs.push(it) - 1;
     el.appendChild(b);
   }
@@ -140,6 +140,22 @@ export function confirmBox({ title, text = '', ok = 'Confirmer', danger = false 
     });
     m.el.querySelector('[data-ok]').onclick = () => { done = true; m.close(); resolve(true); };
     m.el.querySelector('[data-ok]').focus();
+  });
+}
+
+// Saisie d'une ligne (remplace window.prompt) : renvoie le texte, ou null si on annule
+export function promptBox({ title, sub = '', label = title, value = '', placeholder = '', ok = 'Enregistrer', max = 100, type = 'text', multiline = false, required = false }) {
+  return new Promise(resolve => {
+    let out = null;
+    const m = modal({
+      title, sub, body: `<label class="field"><span class="sr">${esc(label)}</span>${multiline ? `<textarea rows="4" maxlength="${max}" placeholder="${esc(placeholder)}">${esc(value)}</textarea>` : `<input type="${type}" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">`}</label>`,
+      foot: `<button type="button" class="btn" data-close>Annuler</button><button type="button" class="btn primary" data-ok>${esc(ok)}</button>`,
+      onClose: () => resolve(out),
+    });
+    const input = m.el.querySelector('input,textarea'), done = () => { if (required && !input.value.trim()) return input.focus(); out = input.value.trim(); m.close(); };
+    m.el.querySelector('[data-ok]').onclick = done;
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } });
+    input.select?.();
   });
 }
 

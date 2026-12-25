@@ -1,9 +1,23 @@
 {
+  "id": "/",
   "name": "LAN Chat",
   "short_name": "LAN Chat",
+  "description": "Le chat d’équipe chiffré de bout en bout, sur votre propre serveur.",
+  "lang": "fr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#10302a",
-  "theme_color": "#10302a",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "background_color": "#0f2f28",
+  "theme_color": "#0f2f28",
+  "categories": ["business", "productivity", "social"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Non lus", "url": "/#/unreads", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "Rechercher", "url": "/#/search", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] }
+  ]
 }

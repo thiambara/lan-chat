@@ -11,6 +11,6 @@ export function setupDrop(area, getComposer, enabled, text = 'Déposer dans le f
   area.addEventListener('drop', e => {
     e.preventDefault(); depth = 0; overlay().classList.remove('on');
     const c = getComposer();
-    if (enabled() && c) [...e.dataTransfer.files].forEach(f => c.upload(f));
+    if (enabled() && c && e.dataTransfer.files.length) c.attach([...e.dataTransfer.files]);
   });
 }
