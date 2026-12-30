@@ -15,12 +15,24 @@ const audience = ch => {
   return [...state.users.values()].filter(u => !u.deactivated && (!c.private || c.members.includes(u.name)));
 };
 
+// Un canal supprimé puis recréé sous le même nom pendant qu'on était déconnecté a une autre clé : la nôtre ne vaut plus
+// rien, et chiffrer avec elle rendrait nos messages illisibles. On suit donc toujours ce que dit le serveur.
 export async function applyKeys({ mine, holders }) {
   state.holders = holders;
   const added = [];
-  await Promise.all(Object.entries(mine).filter(([ch]) => !state.chKeys.has(ch)).map(async ([ch, entry]) => {
-    try { state.chKeys.set(ch, await E2E.unwrapChannelKey(state.priv, entry.wrapped, entry.fromPub, ch)); added.push(ch); }
-    catch { console.warn('Clé illisible pour #' + ch); }
+  const forget = ch => { state.chKeys.delete(ch); delete state.cache[ch]; };
+  for (const ch of [...state.chKeys.keys()]) if (!mine[ch]) forget(ch);
+  await Promise.all(Object.entries(mine).map(async ([ch, entry]) => {
+    const old = state.chKeys.get(ch);
+    if (old?.ct === entry.wrapped.ct) return; // déjà déchiffrée
+    try {
+      const ck = await E2E.unwrapChannelKey(state.priv, entry.wrapped, entry.fromPub, ch);
+      ck.ct = entry.wrapped.ct;
+      const same = old && String(new Uint8Array(old.raw)) === String(new Uint8Array(ck.raw));
+      if (old && !same) forget(ch);
+      state.chKeys.set(ch, ck);
+      if (!same) added.push(ch);
+    } catch { if (old) forget(ch); console.warn('Clé illisible pour #' + ch); }
   }));
   return added;
 }

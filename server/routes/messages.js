@@ -415,13 +415,16 @@ function tick() {
   }
 }
 // Messages éphémères : supprime ce qui a dépassé la durée choisie. Un fil disparaît quand sa dernière réponse a expiré ;
-// les messages épinglés sont gardés.
+// les messages épinglés sont gardés, comme ceux d'avant le réglage (`at`) : sous l'un d'eux, chaque réponse expire seule.
 async function sweep() {
-  for (const [ch, { ms }] of M.retention) {
-    const limit = Date.now() - ms, doomed = [];
+  for (const [ch, { ms, at }] of M.retention) {
+    const limit = Date.now() - ms, doomed = [], parents = new Set();
     for (const m of M.messages) {
       if (m.ts >= limit) break;
-      if (m.channel !== ch || m.pinned || (m.parent && M.byId.has(m.parent))) continue;
+      if (m.channel !== ch || m.pinned || m.ts < at) continue;
+      const parent = m.parent && M.byId.get(m.parent);
+      if (parent && parent.ts >= at) continue; // part avec son fil
+      if (parent) parents.add(parent);
       const replies = M.replies.get(m.id) || [];
       if (replies.length && (replies.at(-1).ts >= limit || replies.some(r => r.pinned))) continue;
       doomed.push(...replies, m);
@@ -430,6 +433,7 @@ async function sweep() {
     if (!doomed.length) continue;
     await removeMessages(doomed);
     rt.broadcast('purge', { channel: ch, ids: doomed.map(m => m.id) }, ch);
+    for (const p of parents) rt.broadcast('update', M.out(p), ch); // nombre de réponses
   }
 }
 const timers = [setInterval(tick, 5000), setInterval(() => sweep().catch(err => console.error('Messages éphémères :', err.message)), 60e3)];

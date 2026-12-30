@@ -375,6 +375,8 @@ test('push : reçu seulement quand personne n’est devant l’écran, et déchi
   await call('PATCH', '/api/me', { token: T.fatou, body: { dndUntil: Date.now() + 3600e3 } });
   pushes.length = 0;
   await call('POST', '/api/messages', { token: T.awa, body: { channel: '@awa|fatou', enc: enc() } });
+  const callId = crypto.randomUUID();
+  for (const kind of ['offer', 'cancel']) await call('POST', '/api/call', { token: T.awa, body: { to: 'fatou', kind, callId, enc: enc() } });
   await wait(200);
   assert.equal(pushes.length, 0);
   await call('PATCH', '/api/me', { token: T.fatou, body: { dndUntil: null } });
@@ -412,6 +414,14 @@ test('arrêt propre puis redémarrage : rien n’est perdu, les flux sont fermé
   const old = db.prepare('INSERT INTO messages (id, channel, username, ts, enc, pinned) VALUES (?, ?, ?, ?, ?, ?)');
   old.run(1, '@awa|awa', 'awa', 1000, JSON.stringify(enc()), null);
   old.run(2, '@awa|awa', 'awa', 1000, JSON.stringify(enc()), JSON.stringify({ by: 'awa', ts: 1000 }));
+  // Conversation à deux : réglage actif depuis ts = 500. Avant : gardé. Après : effacé, y compris une réponse sous un vieux message.
+  const reply = db.prepare('INSERT INTO messages (id, channel, username, ts, enc, parent) VALUES (?, ?, ?, ?, ?, ?)');
+  old.run(3, '@awa|fatou', 'awa', 100, JSON.stringify(enc()), null);
+  old.run(4, '@awa|fatou', 'awa', 1000, JSON.stringify(enc()), null);
+  reply.run(5, '@awa|fatou', 'awa', 200, JSON.stringify(enc()), 3);
+  reply.run(6, '@awa|fatou', 'awa', 1000, JSON.stringify(enc()), 3);
+  db.prepare('INSERT INTO convo_settings (channel, retention, set_by, set_at) VALUES (?, ?, ?, ?)').run('@awa|fatou', 3600e3, 'awa', 500);
+  db.prepare('UPDATE convo_settings SET set_at = 500 WHERE channel = ?').run('@awa|awa');
   db.close();
   await boot();
   assert.deepEqual((await call('GET', '/api/messages?channel=general', { token: T.awa })).data, before);
@@ -426,5 +436,8 @@ test('arrêt propre puis redémarrage : rien n’est perdu, les flux sont fermé
   assert.ok(again.hello().channels.some(c => c.kind === 'group' && c.title === 'Déjeuner'));
   const mine = (await call('GET', `/api/messages?channel=${encodeURIComponent('@awa|awa')}`, { token: T.awa })).data.messages;
   assert.deepEqual(mine.map(m => m.id), [2, last.id]);
+  const duo = (await call('GET', `/api/messages?channel=${encodeURIComponent('@awa|fatou')}`, { token: T.awa })).data.messages.map(m => m.id);
+  assert.ok(duo.includes(3) && !duo.includes(4));
+  assert.deepEqual((await call('GET', '/api/thread/3', { token: T.awa })).data.replies?.map(m => m.id), [5]);
   again.close();
 });

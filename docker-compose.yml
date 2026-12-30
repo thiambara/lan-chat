@@ -5,6 +5,7 @@
 # Variables à définir dans Dokploy (onglet Environment) :
 #   POSTGRES_PASSWORD   mot de passe de la base (obligatoire, long et aléatoire)
 #   LANCHAT_CODE        code demandé pour créer un compte (vide = généré, affiché dans les logs)
+# Notifications push (optionnel) : LANCHAT_PUSH=0, LANCHAT_PUSH_CONTACT, LANCHAT_PUSH_HOSTS (voir README)
 # Relais TURN pour les appels audio (optionnel, voir README « Appels audio ») :
 #   COMPOSE_PROFILES=turn   démarre le service coturn
 #   TURN_SECRET             secret partagé app/coturn (long et aléatoire)
@@ -19,6 +20,10 @@ services:
       # Sans TURN_SECRET, l'app n'annonce pas le relais (STUN seul).
       LANCHAT_TURN_URLS: turn:${TURN_HOST:-chat.digita.sn}:3478?transport=udp,turn:${TURN_HOST:-chat.digita.sn}:3478?transport=tcp
       LANCHAT_TURN_SECRET: ${TURN_SECRET:-}
+      # Notifications push : LANCHAT_PUSH=0 les coupe. Le contact est transmis aux services push (Apple, Google…).
+      LANCHAT_PUSH: ${LANCHAT_PUSH:-}
+      LANCHAT_PUSH_CONTACT: ${LANCHAT_PUSH_CONTACT:-https://${TURN_HOST:-chat.digita.sn}}
+      LANCHAT_PUSH_HOSTS: ${LANCHAT_PUSH_HOSTS:-}
     volumes:
       - lanchat-files:/data
     expose:

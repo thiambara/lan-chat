@@ -22,7 +22,7 @@ export const state = {
   emojis: new Map(),      // emoji de l'équipe : nom -> { name, url, by }
   saved: new Set(),       // ids des messages enregistrés (« Plus tard »)
   scheduledCount: 0,
-  chKeys: new Map(),      // canal -> { raw, key } (clé AES du canal, en mémoire seulement)
+  chKeys: new Map(),      // canal -> { raw, key, ct } (clé AES du canal, en mémoire seulement ; ct : la version chiffrée dont elle vient)
   holders: {},            // canal -> comptes qui ont reçu la clé
   rooms: {},              // canal -> appel de groupe en cours
   route: { view: 'channel', ch: 'general', msg: null },

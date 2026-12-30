@@ -5,6 +5,7 @@ import { fmtOn } from '../lib/format.js';
 import { state, bus, channel, isMember, nameOf, isAdmin, user, people, prefOf, isDm, isSelf, isGroup, dmOther, dmId, label, groupTitle, retentionOf } from '../core/state.js';
 import { api, post, patch, del } from '../core/api.js';
 import { decryptAll } from '../core/keys.js';
+import { send } from '../core/outbox.js';
 import { go, openConvo } from '../core/router.js';
 import { openPane, paneIs, closePane } from './pane.js';
 import { modal, toast, confirmBox, promptBox, busy, menu } from './layer.js';
@@ -73,7 +74,7 @@ function about(ch, el) {
       <button type="button" class="row flat" data-a="section"><span class="row-text"><b>Section</b><small>${esc(pref.section || 'Aucune')}</small></span>${icon('chev-right', 'sm')}</button></div>
     <div class="sect"><h3>${icon('timer', 'sm')} Messages éphémères</h3>
       <label class="field"><select data-a="retention" ${manage ? '' : 'disabled'} aria-label="Effacer les messages après">${RETENTION.concat(RETENTION.some(([v]) => v === retentionOf(ch)) ? [] : [[retentionOf(ch), durationLabel(retentionOf(ch))]]).map(([v, l]) => `<option value="${v}" ${v === retentionOf(ch) ? 'selected' : ''}>${v ? 'Effacer après ' + l : 'Garder tous les messages'}</option>`).join('')}</select>
-      <small>${manage ? 'Passé ce délai, messages et fichiers sont supprimés du serveur pour tout le monde. S’applique aussi aux messages déjà envoyés.' : 'Seuls la personne qui a créé le canal et les admins peuvent changer ce réglage.'}</small></label></div>
+      <small>${manage ? 'Passé ce délai, messages et fichiers sont supprimés du serveur pour tout le monde. Les messages envoyés avant l’activation sont gardés.' : 'Seuls la personne qui a créé le canal et les admins peuvent changer ce réglage.'}</small></label></div>
     <div class="sect"><h3>Historique</h3><div class="btn-row"><button type="button" class="btn sm" data-a="date">${icon('calendar', 'sm')}Aller à une date</button><button type="button" class="btn sm" data-a="export">${icon('export', 'sm')}Exporter</button></div></div>`;
   }
   if (c) html += `<div class="sect btn-row">
@@ -100,8 +101,12 @@ function about(ch, el) {
     if (t.dataset.a === 'star') setPref(ch, { starred: t.checked });
     if (t.dataset.a === 'retention') {
       const ms = Number(t.value);
-      if (ms && !await confirmBox({ title: `Effacer les messages après ${durationLabel(ms)} ?`, text: `Les messages et fichiers plus anciens de ${esc(label(ch))} vont être supprimés <b>tout de suite et pour tout le monde</b>.`, ok: 'Activer', danger: true })) { t.value = String(retentionOf(ch)); return; }
-      try { await patch('/api/convo', { channel: ch, retention: ms }); toast(ms ? `Messages effacés après ${durationLabel(ms)}` : 'Les messages sont conservés'); } catch (err) { toast(err.message); t.value = String(retentionOf(ch)); }
+      if (ms && !await confirmBox({ title: `Effacer les messages après ${durationLabel(ms)} ?`, text: `Les nouveaux messages et fichiers de ${esc(label(ch))} seront supprimés <b>pour tout le monde</b> passé ce délai. Ceux d’avant l’activation sont gardés. Un message préviendra la conversation.`, ok: 'Activer' })) { t.value = String(retentionOf(ch)); return; }
+      try {
+        await patch('/api/convo', { channel: ch, retention: ms });
+        if (!isSelf(ch) && !c?.archived) send(ch, { text: ms ? `⏱️ Messages éphémères : les nouveaux messages sont effacés après ${durationLabel(ms)}.` : '⏱️ Messages éphémères désactivés : les messages sont conservés.' });
+        toast(ms ? `Messages effacés après ${durationLabel(ms)}` : 'Les messages sont conservés');
+      } catch (err) { toast(err.message); t.value = String(retentionOf(ch)); }
     }
   };
 }

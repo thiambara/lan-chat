@@ -75,7 +75,7 @@ Aucun n'est obligatoire en dehors de ceux cités plus haut.
 | `LANCHAT_HTTP=1` | | servir en HTTP (derrière un proxy qui fait le HTTPS) |
 | `LANCHAT_STUN`, `LANCHAT_TURN_URLS`, `LANCHAT_TURN_SECRET` | STUN public | appels, voir ci-dessous |
 | `LANCHAT_PUSH=0` | activé | couper les notifications push : le serveur ne contacte alors jamais l'extérieur |
-| `LANCHAT_PUSH_CONTACT` | adresse fictive | adresse (`mailto:…`) transmise aux services push, pour qu'ils puissent prévenir l'hébergeur d'un problème |
+| `LANCHAT_PUSH_CONTACT` | adresse fictive (Compose : l'adresse du site) | adresse (`mailto:…` ou `https://…`) transmise aux services push, pour qu'ils puissent prévenir l'hébergeur d'un problème |
 | `LANCHAT_PUSH_HOSTS` | vide | hôtes push supplémentaires à accepter (service auto-hébergé) |
 
 ## Notifications push et application installée
@@ -120,7 +120,7 @@ Boutons téléphone et caméra en haut d'une conversation privée : appel en tê
 - En-têtes de sécurité (CSP, anti-iframe, no-referrer). Le mot de passe de la base n'apparaît jamais dans les logs.
 
 - **Sessions** : *Préférences → Compte et sécurité* liste les appareils connectés et permet de les fermer à distance. Changer son mot de passe déconnecte tous les autres. Une session inutilisée 90 jours expire ; la base ne contient que l'empreinte des jetons.
-- **Messages éphémères** : par conversation (de 1 heure à 1 an). Passé le délai, messages et fichiers sont supprimés du serveur pour tout le monde, sauf ceux qui sont épinglés.
+- **Messages éphémères** : par conversation (de 1 heure à 1 an). Passé le délai, messages et fichiers sont supprimés du serveur pour tout le monde, sauf ceux qui sont épinglés. Seuls les messages envoyés après l'activation sont concernés.
 
 **Mot de passe oublié** : chacun peut créer une **clé de récupération** (32 caractères, *Préférences → Compte et sécurité*). Elle ouvre une copie chiffrée de la clé privée, donne un nouveau mot de passe **sans perdre les anciens messages**, et ne sert qu'une fois. Le serveur ne la connaît pas : sans elle, personne ne peut récupérer le compte. L'hébergeur peut alors seulement le supprimer pour qu'il soit recréé :
 ```bash

@@ -44,7 +44,7 @@ route('POST', '/api/call', async ({ me, body }) => {
   let pushed = false;
   if (kind === 'offer' && !rt.isActive(to) && !M.isQuiet(to)) {
     pushed = push.notify(to, { t: 'call', callId, from: me, ch: M.dmId(me, to), name: M.users[me].profile?.displayName || me, camera: !!b.camera }, { urgency: 'high', ttl: 40 });
-  } else if (kind === 'cancel' && !rt.isActive(to)) push.notify(to, { t: 'call-end', callId }, { urgency: 'high', ttl: 40 });
+  } else if (kind === 'cancel' && !rt.isActive(to) && !M.isQuiet(to)) push.notify(to, { t: 'call-end', callId }, { urgency: 'high', ttl: 40 });
   return { delivered: rt.isOnline(to), pushed };
 });
 

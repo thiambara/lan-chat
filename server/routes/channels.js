@@ -158,6 +158,8 @@ route('POST', '/api/groups', async ({ me, body, ctx }) => {
 
 // ---------- Messages éphémères ----------
 // Durée de vie des messages d'une conversation (0 = illimitée). Les messages épinglés sont conservés.
+// `at` : début du réglage. Seuls les messages envoyés depuis sont concernés, pour que personne ne puisse effacer
+// l'historique des autres. Changer la durée d'un réglage déjà actif garde son début ; le couper puis le remettre en donne un nouveau.
 route('PATCH', '/api/convo', async ({ me, body }) => {
   const b = await body();
   const ch = str(b.channel, 80);
@@ -166,7 +168,7 @@ route('PATCH', '/api/convo', async ({ me, body }) => {
   if (c && c.kind !== 'group' && !canManage(me, c)) fail(403, 'Seuls la personne qui a créé le canal et les admins peuvent changer ce réglage');
   const ms = Math.round(Number(b.retention)) || 0;
   if (ms && !(ms >= 3600e3 && ms <= 3660 * 864e5)) fail(400, 'Durée invalide (1 heure au minimum)');
-  const r = { ms, by: me, at: Date.now() };
+  const r = { ms, by: me, at: M.retention.get(ch)?.at || Date.now() };
   if (ms) M.retention.set(ch, r); else M.retention.delete(ch);
   await M.db.write(M.db.S.saveRetention(ch, r));
   if (c) announce(c); else rt.broadcast('convo', { channel: ch, retention: ms }, ch);
