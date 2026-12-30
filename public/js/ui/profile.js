@@ -1,59 +1,59 @@
 // Profils : fiche d'une personne (panneau), modifier son profil et sa photo, statut, pause des notifications.
-import { $, esc, icon } from '../lib/dom.js';
+import { $, esc, icon, copyText } from '../lib/dom.js';
 import { fmtDay, fmtFuture, at, endOfDay } from '../lib/format.js';
 import { E2E } from '../lib/e2e.js';
-import { state, user, nameOf, statusOf, isOnline, isDnd, dmId } from '../core/state.js';
-import { api, patch } from '../core/api.js';
+import { state, bus, user, nameOf, statusOf, isDnd, dmId, presenceOf } from '../core/state.js';
+import { patch, put } from '../core/api.js';
 import { openConvo } from '../core/router.js';
-import { openPane } from './pane.js';
+import { openPane, paneIs } from './pane.js';
 import { modal, toast, busy } from './layer.js';
 import { avatarHtml } from './avatar.js';
 import { openPicker } from './picker.js';
-import { Call } from '../rtc/call.js';
+import { emojiHtml } from '../lib/markdown.js';
 
 const ROLE = { owner: 'Propriétaire', admin: 'Admin', member: '' };
 
 export function openProfile(name) {
-  const u = user(name);
   if (!state.users.has(name)) return toast(`${name} n’a pas de compte`);
+  const u = user(name), me = name === state.me, st = statusOf(name);
   const z = openPane({ kind: 'profile', key: name, title: 'Profil' });
-  const st = statusOf(name);
-  const me = name === state.me;
-  const presence = isDnd(name) ? `Ne pas déranger jusqu’à ${fmtFuture(u.dndUntil).replace(/^aujourd’hui à /, '')}` : isOnline(name) ? 'En ligne' : state.online.has(name) ? 'Absent' : 'Hors ligne';
+  const presence = isDnd(name) ? `Ne pas déranger jusqu’à ${fmtFuture(u.dndUntil).replace(/^aujourd’hui à /, '')}` : presenceOf(name);
+  const shared = [...state.channels.values()].filter(c => c.kind !== 'group' && !c.archived && c.name !== 'general' && c.members.includes(name) && c.members.includes(state.me));
+  const act = (p, ic, text, cls = '') => `<button type="button" class="btn${cls}" data-p="${p}">${icon(ic, 'sm')}${text}</button>`;
   z.body.innerHTML = `<div class="profile">
-      ${avatarHtml(name, { presence: true })}
+      ${avatarHtml(name, { presence: true, size: 's96' })}
       <h2>${esc(nameOf(name))}</h2>
       ${u.title ? `<div class="p-title">${esc(u.title)}</div>` : ''}
-      ${st ? `<div class="p-status"><span>${st.emoji || '💬'}</span><span>${esc(st.text || '')}</span>${st.until ? `<small style="color:var(--muted)">· jusqu’à ${esc(fmtFuture(st.until))}</small>` : ''}</div>` : ''}
-      <div class="p-meta">${presence}${u.deactivated ? ' · compte désactivé' : ''}</div>
-      <div class="p-actions">
-        ${me ? `<button type="button" class="btn" data-p="edit">${icon('edit', 'sm')}Modifier le profil</button><button type="button" class="btn" data-p="status">${icon('smile', 'sm')}Statut</button>`
-        : `<button type="button" class="btn primary" data-p="dm">${icon('thread', 'sm')}Message</button>${u.deactivated ? '' : `<button type="button" class="btn" data-p="call">${icon('phone', 'sm')}Appel audio</button>`}`}
-      </div>
+      ${st ? `<div class="p-status"><span>${emojiHtml(st.emoji || '💬')}</span><span>${esc(st.text || '')}</span>${st.until ? `<small>· jusqu’à ${esc(fmtFuture(st.until))}</small>` : ''}</div>` : ''}
+      <div class="p-meta">${esc(presence)}${u.deactivated ? ' · compte désactivé' : ''}</div>
+      <div class="p-actions">${me ? act('edit', 'edit', 'Modifier') + act('status', 'smile', 'Statut') + act('dm', 'note', 'Notes perso')
+        : act('dm', 'thread', 'Message', ' primary') + (u.deactivated ? '' : act('call', 'phone', 'Appel') + act('video', 'video', 'Vidéo'))}</div>
     </div>
-    <div class="sect"><h3>Pseudo</h3><p>@${esc(name)}${ROLE[u.role] ? ` · <span class="role${u.role === 'owner' ? ' owner' : ''}">${ROLE[u.role]}</span>` : ''}</p></div>
+    <div class="sect"><h3>Pseudo</h3><p>@${esc(name)} <button type="button" class="icon-btn sm" data-p="copy" title="Copier le pseudo" aria-label="Copier le pseudo">${icon('copy', 'sm')}</button>${ROLE[u.role] ? `<span class="role${u.role === 'owner' ? ' owner' : ''}">${ROLE[u.role]}</span>` : ''}</p></div>
     <div class="sect"><h3>Membre depuis</h3><p>${u.created ? esc(fmtDay(u.created)) : '—'}</p></div>
-    ${me ? '' : `<div class="sect"><h3>Code de sécurité</h3><p class="muted" data-safety>Calcul…</p><p class="muted" style="margin-top:6px;font-size:13px">Comparez-le de vive voix : s’il est identique chez vous deux, personne ne s’est glissé dans votre conversation chiffrée.</p></div>`}`;
-  z.body.addEventListener('click', e => {
-    const b = e.target.closest('[data-p]');
-    if (!b) return;
-    if (b.dataset.p === 'dm') openConvo(dmId(name));
-    if (b.dataset.p === 'call') Call.start(name);
-    if (b.dataset.p === 'edit') editProfile();
-    if (b.dataset.p === 'status') editStatus();
-  });
-  if (!me && u.pub) E2E.safetyNumber(state.pub, u.pub).then(n => { const el = $('[data-safety]', z.body); if (el) { el.innerHTML = `<code style="font:650 15px var(--mono);letter-spacing:.06em;color:var(--text)">${n}</code>`; } });
+    ${shared.length && !me ? `<div class="sect"><h3>Canaux en commun</h3><p class="tags">${shared.slice(0, 12).map(c => `<a class="chip" href="#/c/${encodeURIComponent(c.name)}">${icon(c.private ? 'lock' : 'hash', 'xs')}${esc(c.name)}</a>`).join('')}</p></div>` : ''}
+    ${me ? '' : `<div class="sect"><h3>Code de sécurité</h3><p class="muted" data-safety>Calcul…</p><p class="muted note">Comparez-le de vive voix : s’il est identique chez vous deux, personne ne s’est glissé dans votre conversation chiffrée.</p></div>`}`;
+  z.body.onclick = e => {
+    const run = { dm: () => openConvo(dmId(name)), call: () => bus.emit('start-call', { ch: dmId(name) }), video: () => bus.emit('start-call', { ch: dmId(name), camera: true }),
+      edit: editProfile, status: editStatus, copy: () => { copyText('@' + name); toast('Pseudo copié'); } }[e.target.closest('[data-p]')?.dataset.p];
+    run?.();
+  };
+  if (!me && u.pub) E2E.safetyNumber(state.pub, u.pub).then(n => { const el = $('[data-safety]', z.body); if (el) el.innerHTML = `<code class="safety-code">${n}</code>`; });
 }
+// La fiche ouverte suit les changements de la personne (statut, présence, photo)
+bus.on('users', name => { if (paneIs('profile', name)) openProfile(name); });
 
 // ---------- Mon profil ----------
 // Photo : recadrée en carré et réduite à 256 px dans le navigateur avant l'envoi
-async function resizeImage(file) {
-  const bmp = await createImageBitmap(file);
-  const side = Math.min(bmp.width, bmp.height), size = Math.min(256, side);
-  const cv = Object.assign(document.createElement('canvas'), { width: size, height: size });
-  cv.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+// Emoji de l'équipe : même principe, sans recadrage et en gardant la transparence
+export async function resizeImage(file, max = 256, square = true) {
+  const bmp = await createImageBitmap(file).catch(() => { throw new Error('Image illisible'); });
+  const side = Math.min(bmp.width, bmp.height), k = Math.min(1, max / (square ? side : Math.max(bmp.width, bmp.height)));
+  const w = Math.max(1, Math.round((square ? side : bmp.width) * k)), hgt = Math.max(1, Math.round((square ? side : bmp.height) * k));
+  const cv = Object.assign(document.createElement('canvas'), { width: w, height: hgt });
+  cv.getContext('2d').drawImage(bmp, square ? (bmp.width - side) / 2 : 0, square ? (bmp.height - side) / 2 : 0, square ? side : bmp.width, square ? side : bmp.height, 0, 0, w, hgt);
   const webp = cv.toDataURL('image/webp', 0.86);
-  return webp.startsWith('data:image/webp') ? webp : cv.toDataURL('image/jpeg', 0.86);
+  return webp.startsWith('data:image/webp') ? webp : cv.toDataURL(square ? 'image/jpeg' : 'image/png', 0.86);
 }
 export function editProfile() {
   const u = user(state.me);
@@ -73,13 +73,13 @@ export function editProfile() {
     const f = input.files[0];
     if (!f) return;
     try {
-      await api('/api/me/avatar', { method: 'PUT', body: { image: await resizeImage(f) } });
+      await put('/api/me/avatar', { image: await resizeImage(f, 256) });
       $('[data-av]', m.el).innerHTML = avatarHtml(state.me);
       toast('Photo mise à jour');
     } catch (e) { toast(e.message || 'Image illisible'); }
   };
   $('[data-nophoto]', m.el)?.addEventListener('click', async () => {
-    await api('/api/me/avatar', { method: 'PUT', body: { image: null } }).catch(e => toast(e.message));
+    await put('/api/me/avatar', { image: null }).catch(e => toast(e.message));
     $('[data-av]', m.el).innerHTML = avatarHtml(state.me);
   });
   const ok = $('[data-ok]', m.el);
@@ -109,7 +109,7 @@ export function editStatus() {
   let emoji = cur?.emoji || '💬';
   const m = modal({
     title: 'Ton statut',
-    body: `<div class="status-input"><button type="button" class="emoji-btn" data-emoji aria-label="Choisir un emoji">${emoji}</button>
+    body: `<div class="status-input"><button type="button" class="emoji-btn" data-emoji aria-label="Choisir un emoji">${emojiHtml(emoji)}</button>
         <input class="input" name="text" maxlength="100" value="${esc(cur?.text || '')}" placeholder="Quoi de neuf ?" autocomplete="off"></div>
       <label class="field" style="margin-top:12px"><span>Effacer après</span><select name="clear">${CLEAR.map(([l], i) => `<option value="${i}">${l}</option>`).join('')}</select></label>
       ${cur ? '' : `<div class="mi-label" style="padding-left:0">Suggestions</div><div class="status-presets">${PRESETS.map((p, i) => `<button type="button" data-preset="${i}"><span>${p.emoji}</span><span>${esc(p.text)}</span>${p.hint ? `<small>· ${p.hint}</small>` : ''}</button>`).join('')}</div>`}`,
@@ -119,7 +119,8 @@ export function editStatus() {
     try { await patch('/api/me', { status }); m.close(); toast(status ? 'Statut mis à jour' : 'Statut effacé'); }
     catch (e) { toast(e.message); }
   };
-  $('[data-emoji]', m.el).onclick = e => openPicker(e.currentTarget, x => { emoji = x; e.currentTarget.textContent = x; });
+  const eb = $('[data-emoji]', m.el);
+  eb.onclick = () => openPicker(eb, x => { emoji = x; eb.innerHTML = emojiHtml(x); }); // l'événement est terminé quand on choisit : garder le bouton
   m.el.querySelectorAll('[data-preset]').forEach(b => { b.onclick = () => { const p = PRESETS[b.dataset.preset]; save({ emoji: p.emoji, text: p.text, until: p.until() }); }; });
   $('[data-clear]', m.el)?.addEventListener('click', () => save(null));
   $('[data-ok]', m.el).onclick = () => {
@@ -139,3 +140,4 @@ export async function setDnd(until) {
     toast(until ? `Notifications en pause ${fmtFuture(until).replace(/^aujourd’hui /, '')}` : 'Notifications réactivées');
   } catch (e) { toast(e.message); }
 }
+bus.on('edit-status', editStatus);

@@ -3,6 +3,7 @@ import { $, esc, icon } from '../lib/dom.js';
 import { store } from '../lib/store.js';
 import { E2E } from '../lib/e2e.js';
 import { busy } from './layer.js';
+import { weave } from './weave.js';
 
 const NAME_RE = /^[\w.\-À-ÿ]{2,32}$/;
 async function postJson(url, body) {
@@ -12,96 +13,127 @@ async function postJson(url, body) {
   return d;
 }
 
-// Affiche l'écran ; résout avec la session { name, token, priv, pub } une fois connecté
+const MODES = {
+  login: { title: 'Bon retour !', sub: w => `Connecte-toi à ${w}.`, go: 'Se connecter', wait: 'Vérification…' },
+  register: { title: 'Créer ton compte', sub: w => `Rejoins ${w}.`, go: 'Créer mon compte', wait: 'Création de tes clés…' },
+  recover: { title: 'Mot de passe oublié', sub: () => 'Ta clé de récupération déverrouille ton compte et tes anciens messages.', go: 'Changer mon mot de passe', wait: 'Récupération…' },
+};
+const input = (name, label, attrs, modes, extra = '') => `<label class="field" data-for="${modes}"><span>${label}</span>${extra || `<input name="${name}" ${attrs}>`}</label>`;
+// Solidité approximative : la longueur compte plus que les symboles
+function strength(pw) {
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^\w]/].filter(r => r.test(pw)).length, s = pw.length + kinds * 2 - (/^(.)\1+$|^\d+$|azerty|qwerty|password|motdepasse|1234/i.test(pw) ? 8 : 0);
+  return pw.length < 8 ? [0, 'Trop court'] : s < 14 ? [1, 'Faible'] : s < 19 ? [2, 'Correct'] : [3, 'Solide'];
+}
+// Affiche l'écran ; résout avec la session { name, token, priv, pub, fresh } une fois connecté
 export function showAuth({ flash = '' } = {}) {
   return new Promise(async resolve => {
     const account = store.get('account'), legacy = store.get('user');
-    let mode = account || !legacy ? 'login' : 'register'; // ancien utilisateur sans compte : on lui propose d'en créer un
-    let workspace = 'LAN Chat';
-    try { workspace = (await fetch('/api/prelogin?name=').then(r => r.json())).workspace || workspace; } catch {}
+    let mode = 'login', workspace = 'LAN Chat';
+    const ask = fetch('/api/prelogin?name=').then(r => r.json()).then(d => d.workspace || workspace).catch(() => workspace);
+    workspace = await Promise.race([ask, new Promise(r => setTimeout(r, 1200, workspace))]);
     const el = $('#auth');
-    el.innerHTML = `<section class="auth-brand" aria-hidden="false">
+    el.innerHTML = `<section class="auth-brand">
         <div class="auth-logo"><img src="/icon.svg" alt="">${esc(workspace)}</div>
-        <div class="auth-pitch"><h1>Le chat de l’équipe, rien que pour vous.</h1>
-          <p>Canaux, messages directs, fils, appels et partage d’écran, sur votre propre serveur.</p>
-          <div class="auth-convo" aria-hidden="true"><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span></span></div><div><i></i><span><b></b><b></b><b></b></span></div></div></div>
-        <ul class="auth-points">
-          <li>${icon('lock')}<span><b>Chiffré de bout en bout.</b> Tes messages et fichiers sont chiffrés dans ton navigateur : le serveur ne peut pas les lire.</span></li>
-          <li>${icon('shield')}<span><b>Chez vous.</b> Les données restent sur le serveur de l’équipe, sur votre réseau.</span></li>
-        </ul>
+        <div class="auth-cloth">${weave(workspace, { cell: 7 })}</div>
+        <div class="auth-pitch"><h1>Le chat de l’équipe, tissé chez vous.</h1>
+          <p>Canaux, fils, notes partagées, appels audio et vidéo : tout reste sur votre serveur, et tout est chiffré dans ton navigateur avant de partir.</p></div>
       </section>
       <section class="auth-form-wrap"><form class="auth-form" novalidate>
         <h2 data-title></h2><p data-sub></p>
-        <div class="seg" role="tablist"><button type="button" data-mode="login">Se connecter</button><button type="button" data-mode="register">Créer un compte</button></div>
-        <label class="field"><span>Pseudo</span><div class="input-prefix"><b>@</b><input name="username" maxlength="32" placeholder="awa.ndiaye" autocomplete="username" autocapitalize="none" spellcheck="false" required></div></label>
-        <label class="field reg"><span>Nom complet <small>(facultatif)</small></span><input name="displayName" maxlength="60" placeholder="Awa Ndiaye" autocomplete="name"></label>
-        <label class="field"><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required></label>
-        <label class="field reg"><span>Confirme le mot de passe</span><input name="password2" type="password" autocomplete="new-password"></label>
-        <label class="field reg"><span>Code d’accès de l’équipe</span><input name="code" autocomplete="off" spellcheck="false" placeholder="abcd-efgh"><small>Demande-le à la personne qui administre le chat.</small></label>
-        <p class="auth-note reg">Ton mot de passe protège aussi ta clé de chiffrement : <b>s’il est perdu, tes anciens messages privés le sont aussi.</b> Personne ne peut le récupérer, pas même l’administrateur.</p>
+        <div class="seg" role="tablist"><button type="button" role="tab" data-mode="login">Se connecter</button><button type="button" role="tab" data-mode="register">Créer un compte</button></div>
+        ${input('username', 'Pseudo', '', 'login register recover', '<div class="input-prefix"><b>@</b><input name="username" maxlength="32" placeholder="awa.ndiaye" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>')}
+        ${input('displayName', 'Nom complet <small>(facultatif)</small>', 'maxlength="60" placeholder="Awa Ndiaye" autocomplete="name"', 'register')}
+        ${input('recovery', 'Clé de récupération', 'autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-…"', 'recover')}
+        ${input('password', '<em data-pwlabel>Mot de passe</em>', '', 'login register recover', `<div class="input-pw"><input name="password" type="password" required><button type="button" data-eye aria-label="Afficher le mot de passe" title="Afficher le mot de passe">${icon('eye')}</button></div><span class="pw-meter" data-meter hidden><i></i><i></i><i></i><small></small></span>`)}
+        ${input('password2', 'Confirme le mot de passe', 'type="password" autocomplete="new-password"', 'register recover')}
+        <label class="field" data-for="register"><span>Code d’accès de l’équipe</span><input name="code" autocomplete="off" spellcheck="false" placeholder="abcd-efgh"><small>Demande-le à la personne qui administre le chat.</small></label>
+        <p class="auth-note" data-for="register">Ton mot de passe protège aussi ta clé de chiffrement. Une fois connecté, crée une <b>clé de récupération</b> : sans elle, un mot de passe oublié rend tes anciens messages illisibles.</p>
         <p class="form-error" role="alert" hidden></p>
         <button class="btn primary" type="submit"></button>
-        <p class="auth-foot">${icon('lock')}<span>La connexion vérifie ton mot de passe sans jamais l’envoyer : il sert seulement à déverrouiller tes clés, ici.</span></p>
+        <p class="auth-links"><button type="button" class="link-btn" data-mode="recover" data-for="login">Mot de passe oublié ?</button><button type="button" class="link-btn" data-mode="login" data-for="recover">Retour à la connexion</button></p>
+        <p class="auth-foot">${icon('lock')}<span>Ton mot de passe n’est jamais envoyé : il sert seulement à déverrouiller tes clés, ici.</span></p>
       </form></section>`;
     el.hidden = false;
-    const form = $('form', el), err = $('.form-error', el), btn = $('button[type=submit]', el);
-    const f = n => form.elements[n];
+    const form = $('form', el), err = $('.form-error', el), btn = $('button[type=submit]', el), f = n => form.elements[n];
     const setError = t => { err.textContent = t; err.hidden = !t; };
+    const meter = () => {
+      const m = $('[data-meter]', el), [n, text] = strength(f('password').value);
+      m.hidden = mode === 'login' || !f('password').value; m.dataset.n = n; $('small', m).textContent = text;
+    };
     const setMode = m => {
       mode = m;
-      el.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === m); b.setAttribute('aria-selected', b.dataset.mode === m); });
-      el.querySelectorAll('.reg').forEach(x => { x.hidden = m !== 'register'; });
-      f('password').autocomplete = m === 'register' ? 'new-password' : 'current-password';
-      $('[data-title]', el).textContent = m === 'register' ? 'Créer ton compte' : 'Bon retour !';
-      $('[data-sub]', el).textContent = m === 'register' ? `Rejoins ${workspace}.` : `Connecte-toi à ${workspace}.`;
-      btn.textContent = m === 'register' ? 'Créer mon compte' : 'Se connecter';
-      setError('');
+      el.querySelectorAll('.seg [data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === m); b.setAttribute('aria-selected', b.dataset.mode === m); });
+      el.querySelectorAll('[data-for]').forEach(x => { x.hidden = !x.dataset.for.split(' ').includes(m); });
+      f('password').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+      $('[data-pwlabel]', el).textContent = m === 'recover' ? 'Nouveau mot de passe' : 'Mot de passe';
+      $('[data-title]', el).textContent = MODES[m].title;
+      $('[data-sub]', el).textContent = MODES[m].sub(workspace);
+      btn.textContent = MODES[m].go;
+      setError(''); meter();
     };
-    el.querySelector('.seg').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); };
+    form.addEventListener('click', e => {
+      const b = e.target.closest('[data-mode]');
+      if (b) setMode(b.dataset.mode);
+      const eye = e.target.closest('[data-eye]');
+      if (eye) { const on = f('password').type === 'password'; f('password').type = f('password2').type = on ? 'text' : 'password'; eye.innerHTML = icon(on ? 'eye-off' : 'eye'); f('password').focus(); }
+    });
+    f('password').addEventListener('input', meter);
     f('username').value = account || legacy || '';
-    setMode(mode);
+    setMode(!account && legacy ? 'register' : 'login'); // ancien utilisateur sans compte : on lui propose d'en créer un
     setError(flash);
     (f('username').value ? f('password') : f('username')).focus();
 
     form.onsubmit = e => {
       e.preventDefault();
-      const name = f('username').value.trim(), pw = f('password').value;
-      if (!NAME_RE.test(name)) { setError('Pseudo : 2 à 32 caractères (lettres, chiffres, . - _), sans espace.'); return f('username').focus(); }
-      if (!pw) { setError('Saisis ton mot de passe.'); return f('password').focus(); }
-      if (mode === 'register') {
-        if (pw.length < 8) { setError('Le mot de passe doit faire au moins 8 caractères.'); return f('password').focus(); }
-        if (pw !== f('password2').value) { setError('Les deux mots de passe ne correspondent pas.'); return f('password2').focus(); }
-        if (!f('code').value.trim()) { setError('Saisis le code d’accès de l’équipe.'); return f('code').focus(); }
+      const name = f('username').value.trim().replace(/^@/, ''), pw = f('password').value;
+      const stop = (field, text) => { setError(text); f(field).focus(); };
+      if (!NAME_RE.test(name)) return stop('username', 'Pseudo : 2 à 32 caractères (lettres, chiffres, . - _), sans espace.');
+      if (mode === 'recover' && f('recovery').value.replace(/[^A-Za-z0-9]/g, '').length !== 32) return stop('recovery', 'La clé de récupération compte 32 caractères, en 8 groupes de 4.');
+      if (!pw) return stop('password', 'Saisis ton mot de passe.');
+      if (mode !== 'login') {
+        if (pw.length < 8) return stop('password', 'Le mot de passe doit faire au moins 8 caractères.');
+        if (pw !== f('password2').value) return stop('password2', 'Les deux mots de passe ne correspondent pas.');
+        if (mode === 'register' && !f('code').value.trim()) return stop('code', 'Saisis le code d’accès de l’équipe.');
       }
       setError('');
       busy(btn, async () => {
-        const label = btn.textContent;
-        btn.lastChild.textContent = mode === 'register' ? 'Création de tes clés…' : 'Vérification…';
+        btn.lastChild.textContent = MODES[mode].wait;
         try {
-          const pre = await fetch('/api/prelogin?' + new URLSearchParams({ name })).then(r => r.json());
-          let session;
-          if (mode === 'register') {
-            if (pre.exists) throw new Error('Ce pseudo est déjà pris.');
-            const kdfSalt = E2E.randomB64(16);
-            const { authKey, encKey } = await E2E.deriveFromPassword(pw, kdfSalt);
-            const id = await E2E.createIdentity(encKey);
-            const r = await postJson('/api/register', { name, displayName: f('displayName').value, code: f('code').value.trim(), kdfSalt, authKey, pub: id.pub, encPriv: id.encPriv });
-            session = { name, token: r.token, priv: id.priv, pub: id.pub };
-          } else {
-            if (!pre.exists) throw new Error('Pseudo ou mot de passe incorrect');
-            const { authKey, encKey } = await E2E.deriveFromPassword(pw, pre.kdfSalt);
-            const r = await postJson('/api/login', { name, authKey });
-            session = { name, token: r.token, priv: await E2E.openIdentity(encKey, r.encPriv), pub: r.pub };
-          }
-          try { await E2E.saveSession(session); } catch {} // navigation privée : il faudra se reconnecter au rechargement
-          store.set('account', name);
+          const session = await RUN[mode]({ name, pw, displayName: f('displayName').value, code: f('code').value.trim(), recovery: f('recovery').value });
+          const { fresh, recovered, ...keep } = session;
+          try { await E2E.saveSession(keep); } catch {} // navigation privée : il faudra se reconnecter au rechargement
+          store.set('account', session.name);
           el.hidden = true; el.innerHTML = '';
           resolve(session);
-        } catch (er) { setError(er.message || 'Échec de la connexion'); btn.lastChild.textContent = label; }
+        } catch (er) { setError(er.message === 'Failed to fetch' ? 'Serveur injoignable : vérifie ta connexion.' : er.message || 'Échec de la connexion'); btn.lastChild.textContent = MODES[mode].go; }
       });
     };
   });
 }
+const prelogin = name => fetch('/api/prelogin?' + new URLSearchParams({ name })).then(r => r.json());
+const RUN = {
+  async login({ name, pw }) {
+    const pre = await prelogin(name);
+    if (!pre.exists) throw new Error('Pseudo ou mot de passe incorrect');
+    const { authKey, encKey } = await E2E.deriveFromPassword(pw, pre.kdfSalt);
+    const r = await postJson('/api/login', { name, authKey });
+    return { name: r.name || pre.name || name, token: r.token, priv: await E2E.openIdentity(encKey, r.encPriv), pub: r.pub };
+  },
+  async register({ name, pw, displayName, code }) {
+    if ((await prelogin(name)).exists) throw new Error('Ce pseudo est déjà pris.');
+    const kdfSalt = E2E.randomB64(16), { authKey, encKey } = await E2E.deriveFromPassword(pw, kdfSalt), id = await E2E.createIdentity(encKey);
+    const r = await postJson('/api/register', { name, displayName, code, kdfSalt, authKey, pub: id.pub, encPriv: id.encPriv });
+    return { name, token: r.token, priv: id.priv, pub: id.pub, fresh: true };
+  },
+  async recover({ name, pw, recovery }) {
+    const rec = await E2E.deriveFromRecovery(recovery);
+    const old = await postJson('/api/recover', { name, recoveryKey: rec.authKey });
+    const kdfSalt = E2E.randomB64(16), { authKey, encKey } = await E2E.deriveFromPassword(pw, kdfSalt);
+    const encPriv = await E2E.rewrapIdentity(rec.encKey, old.encPriv, encKey);
+    const r = await postJson('/api/recover/finish', { name, recoveryKey: rec.authKey, authKey, kdfSalt, encPriv });
+    return { name: r.name, token: r.token, priv: await E2E.openIdentity(encKey, encPriv), pub: r.pub, recovered: true };
+  },
+};
 
 // WebCrypto n'existe qu'en HTTPS (ou sur localhost) : sans lui, pas de chiffrement possible
 export function showInsecure() {

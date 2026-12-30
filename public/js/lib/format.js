@@ -34,7 +34,12 @@ export const fmtAgo = ts => {
 };
 export const fmtDur = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 export const fmtCallDur = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`; };
-export const fmtSize = n => n < 1024 ? n + ' o' : n < 1048576 ? (n / 1024).toFixed(1).replace('.', ',') + ' Ko' : (n / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+export function fmtSize(n) {
+  const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+  let i = 0;
+  while (n >= 1024 && i < 4) { n /= 1024; i++; }
+  return `${i && n < 100 ? String(Math.round(n * 10) / 10).replace('.', ',') : Math.round(n)} ${units[i]}`;
+}
 export const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
 // Échéances proposées pour les rappels, statuts et envois programmés

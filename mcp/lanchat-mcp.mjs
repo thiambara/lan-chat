@@ -182,7 +182,7 @@ async function decrypt(m) {
   }
   const extra = [];
   if (p.locked) extra.push('[message illisible : clé indisponible]');
-  if (p.file) extra.push(`[fichier : ${p.file.name || 'sans nom'}]`);
+  for (const f of [p.file, ...(p.files || [])]) if (f) extra.push(`[fichier : ${f.name || 'sans nom'}]`);
   if (p.poll) extra.push(`[sondage : ${p.poll.question || ''}]`);
   if (p.call) extra.push('[appel]');
   if (p.shared) extra.push('[message partagé]');
@@ -382,7 +382,7 @@ const tools = {
     },
   },
   download_file: {
-    description: 'Enregistre sur ce poste (déchiffré) le fichier joint à un message. L’id du message est donné par read_messages, read_thread ou search_messages.',
+    description: 'Enregistre sur ce poste (déchiffrés) les fichiers joints à un message. L’id du message est donné par read_messages, read_thread ou search_messages.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -396,21 +396,23 @@ const tools = {
       const m = (await http('GET', '/api/all')).messages.find(x => x.id === Number(message_id));
       if (!m) throw new Error('Message introuvable (ou trop ancien) : ' + message_id);
       if (!m.file) throw new Error('Ce message n’a pas de fichier joint.');
-      let meta = {};
-      if (m.enc) {
-        const key = await keyFor(m.channel);
-        if (!key) throw new Error('Clé de chiffrement indisponible pour cette conversation.');
-        meta = (await E2E.decryptPayload(key, m.enc, m.channel)).file || {};
-      }
-      const res = await fetch(`${BASE}/files/${m.file.id}`, { headers: { Authorization: 'Bearer ' + session.token } });
-      if (!res.ok) throw new Error('Fichier introuvable sur le serveur.');
-      let bytes = new Uint8Array(await res.arrayBuffer());
-      if (m.enc && meta.iv) bytes = await E2E.decryptFile(await keyFor(m.channel), meta.iv, bytes, m.channel);
+      const key = m.enc ? await keyFor(m.channel) : null;
+      if (m.enc && !key) throw new Error('Clé de chiffrement indisponible pour cette conversation.');
+      const p = m.enc ? await E2E.decryptPayload(key, m.enc, m.channel) : {};
+      const metas = [p.file, ...(p.files || [])], saved = [];
       const dest = expand(dir || '~/Downloads');
       await mkdir(dest, { recursive: true });
-      const out = await freeName(dest, nodePath.basename(meta.name || m.file.name || `fichier-${m.id}`));
-      await writeFile(out, bytes);
-      return { saved: out, size: bytes.length, from: m.user, conversation: label(m.channel) };
+      for (const [i, f] of [m.file, ...(m.files || [])].entries()) {
+        const meta = metas[i] || {};
+        const res = await fetch(`${BASE}/files/${f.id}`, { headers: { Authorization: 'Bearer ' + session.token } });
+        if (!res.ok) throw new Error('Fichier introuvable sur le serveur.');
+        let bytes = new Uint8Array(await res.arrayBuffer());
+        if (m.enc && meta.iv) bytes = await E2E.decryptFile(key, meta.iv, bytes, m.channel);
+        const out = await freeName(dest, nodePath.basename(meta.name || f.name || `fichier-${m.id}`));
+        await writeFile(out, bytes);
+        saved.push({ saved: out, size: bytes.length });
+      }
+      return { ...saved[0], ...(saved.length > 1 ? { files: saved } : {}), from: m.user, conversation: label(m.channel) };
     },
   },
 };
