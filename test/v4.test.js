@@ -380,6 +380,15 @@ test('push : reçu seulement quand personne n’est devant l’écran, et déchi
   await wait(200);
   assert.equal(pushes.length, 0);
   await call('PATCH', '/api/me', { token: T.fatou, body: { dndUntil: null } });
+  // La pause commence pendant la sonnerie : la notification d'appel déjà affichée est quand même arrêtée
+  const late = crypto.randomUUID();
+  await call('POST', '/api/call', { token: T.awa, body: { to: 'fatou', kind: 'offer', callId: late, enc: enc() } });
+  await call('PATCH', '/api/me', { token: T.fatou, body: { dndUntil: Date.now() + 3600e3 } });
+  await call('POST', '/api/call', { token: T.awa, body: { to: 'fatou', kind: 'cancel', callId: late } });
+  await wait(200);
+  assert.equal(pushes.length, 2);
+  pushes.length = 0;
+  await call('PATCH', '/api/me', { token: T.fatou, body: { dndUntil: null } });
   await call('POST', '/api/messages', { token: T.awa, body: { channel: '@awa|fatou', enc: enc() } });
   await wait(200);
   assert.deepEqual(pushes.map(x => x.url), ['/fatou']);

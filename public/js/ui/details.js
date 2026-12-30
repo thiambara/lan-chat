@@ -100,11 +100,12 @@ function about(ch, el) {
     if (t.dataset.a === 'mute') setPref(ch, { muted: t.checked });
     if (t.dataset.a === 'star') setPref(ch, { starred: t.checked });
     if (t.dataset.a === 'retention') {
-      const ms = Number(t.value);
-      if (ms && !await confirmBox({ title: `Effacer les messages après ${durationLabel(ms)} ?`, text: `Les nouveaux messages et fichiers de ${esc(label(ch))} seront supprimés <b>pour tout le monde</b> passé ce délai. Ceux d’avant l’activation sont gardés. Un message préviendra la conversation.`, ok: 'Activer' })) { t.value = String(retentionOf(ch)); return; }
+      const ms = Number(t.value), shorter = ms && ms < retentionOf(ch); // déjà actif : s'applique à tout ce qui a été envoyé depuis l'activation
+      if (shorter && !await confirmBox({ title: `Effacer les messages après ${durationLabel(ms)} ?`, text: `Les messages éphémères sont déjà actifs dans ${esc(label(ch))} : ceux envoyés depuis l’activation et plus anciens que ce délai vont être supprimés <b>tout de suite et pour tout le monde</b>. Un message préviendra la conversation.`, ok: 'Réduire la durée', danger: true })) { t.value = String(retentionOf(ch)); return; }
+      if (ms && !shorter && !await confirmBox({ title: `Effacer les messages après ${durationLabel(ms)} ?`, text: `Les nouveaux messages et fichiers de ${esc(label(ch))} seront supprimés <b>pour tout le monde</b> passé ce délai. Ceux d’avant l’activation sont gardés. Un message préviendra la conversation.`, ok: 'Activer' })) { t.value = String(retentionOf(ch)); return; }
       try {
         await patch('/api/convo', { channel: ch, retention: ms });
-        if (!isSelf(ch) && !c?.archived) send(ch, { text: ms ? `⏱️ Messages éphémères : les nouveaux messages sont effacés après ${durationLabel(ms)}.` : '⏱️ Messages éphémères désactivés : les messages sont conservés.' });
+        if (!isSelf(ch) && !c?.archived) send(ch, { text: ms ? `⏱️ Messages éphémères : ${shorter ? 'durée réduite, les messages envoyés depuis l’activation' : 'les nouveaux messages'} sont effacés après ${durationLabel(ms)}.` : '⏱️ Messages éphémères désactivés : les messages sont conservés.' });
         toast(ms ? `Messages effacés après ${durationLabel(ms)}` : 'Les messages sont conservés');
       } catch (err) { toast(err.message); t.value = String(retentionOf(ch)); }
     }

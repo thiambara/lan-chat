@@ -25,7 +25,7 @@ route('GET', '/api/ice', ({ me }) => {
 // du destinataire. Réponse et refus sont aussi copiés aux autres onglets de l'appelé, pour qu'ils arrêtent de sonner.
 const videoOf = b => (!b.on ? null : b.video === 'camera' ? 'camera' : 'screen'); // ce que montre la vidéo en cours
 // Offre gardée le temps de la sonnerie : celui qui ouvre l'application depuis la notification la reçoit en arrivant
-const ringing = new Map(); // callId -> { signal, timer }
+const ringing = new Map(); // callId -> { signal, timer, pushed }
 const forget = callId => { clearTimeout(ringing.get(callId)?.timer); ringing.delete(callId); };
 const ringingFor = user => [...ringing.values()].filter(r => r.signal.to === user).map(r => r.signal);
 const KINDS = ['offer', 'answer', 'decline', 'cancel', 'hangup', 'busy', 'screen'];
@@ -38,13 +38,15 @@ route('POST', '/api/call', async ({ me, body }) => {
   for (const c of rt.clients) {
     if (c.user === to || (c.user === me && (kind === 'answer' || kind === 'decline'))) rt.send(c, 'call', signal);
   }
+  const rang = ringing.get(callId)?.pushed; // son téléphone affiche déjà l'appel : il faudra l'arrêter, même en pause
   if (kind === 'offer') { forget(callId); ringing.set(callId, { signal, timer: setTimeout(() => ringing.delete(callId), 45e3).unref() }); }
   else if (kind !== 'screen' && [me, to].every(u => [ringing.get(callId)?.signal.from, ringing.get(callId)?.signal.to].includes(u))) forget(callId);
   // Personne devant l'écran : son téléphone sonne (notification push, valable le temps de la sonnerie)
   let pushed = false;
   if (kind === 'offer' && !rt.isActive(to) && !M.isQuiet(to)) {
     pushed = push.notify(to, { t: 'call', callId, from: me, ch: M.dmId(me, to), name: M.users[me].profile?.displayName || me, camera: !!b.camera }, { urgency: 'high', ttl: 40 });
-  } else if (kind === 'cancel' && !rt.isActive(to) && !M.isQuiet(to)) push.notify(to, { t: 'call-end', callId }, { urgency: 'high', ttl: 40 });
+    ringing.get(callId).pushed = pushed;
+  } else if (kind === 'cancel' && !rt.isActive(to) && (rang || !M.isQuiet(to))) push.notify(to, { t: 'call-end', callId }, { urgency: 'high', ttl: 40 });
   return { delivered: rt.isOnline(to), pushed };
 });
 
